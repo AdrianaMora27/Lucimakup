@@ -51,6 +51,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     celda(u.pedidos)
                 );
                 const acciones = document.createElement("td");
+                acciones.className = "col-acciones";
                 const caja = document.createElement("div");
                 caja.className = "acciones-btn";
                 caja.append(
