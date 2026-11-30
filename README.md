@@ -7,7 +7,8 @@ Proyecto académico (ficha ADSO 3186631). Está publicado en una instancia de AW
 ## Características
 
 ### Para los clientes
-- **Catálogo por categorías:** Maquillaje, Cuidado Personal, Hogar (Estilo y Vida) y Papelería, con búsqueda por nombre o descripción.
+- **Catálogo por categorías:** Maquillaje, Cuidado Personal, Hogar (Estilo y Vida) y Papelería. Los productos creados desde el panel aparecen solos en la sección "Nuevos productos" de la página de su categoría.
+- **Buscador:** consulta la base de datos (nombre y descripción) y muestra los resultados en `categorias.html`.
 - **Detalle de producto:** se consulta por ID desde la base de datos.
 - **Registro e inicio de sesión:** los datos se guardan en la tabla `cliente`.
 - **Carrito de compras:** se conserva en el navegador (`localStorage`), con cambio de cantidades, eliminación y cupones.

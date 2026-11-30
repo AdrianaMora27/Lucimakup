@@ -230,6 +230,13 @@
             margin-bottom: 1.5rem;
         }
 
+        .tarjeta-producto__precio {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: var(--rojo-oscuro);
+            margin-bottom: 1rem;
+        }
         .tarjeta-producto__boton { 
             display: inline-block;
             background-color: var(--primario);
@@ -344,7 +351,6 @@
             const busqueda = urlParams.get('busqueda');
 
             if (busqueda) {
-                const termino = busqueda.toLowerCase().trim();
 
                 // 1. Ocultar las tarjetas grandes de categorías principales
                 const bloqueCategorias = document.getElementById('bloque-categorias-principales');
@@ -362,27 +368,8 @@
                 const tituloSeccion = document.getElementById('titulo-productos-seccion');
                 if (tituloSeccion) tituloSeccion.textContent = 'Coincidencias encontradas';
 
-                // 5. Filtrar las tarjetas de productos reales en pantalla de forma exacta
-                const tarjetas = document.querySelectorAll('.tarjeta-producto');
-                let encontrados = 0;
-
-                tarjetas.forEach(tarjeta => {
-                    const texto = tarjeta.textContent.toLowerCase();
-                    if (texto.includes(termino)) {
-                        tarjeta.style.display = 'flex';
-                        encontrados++;
-                    } else {
-                        tarjeta.style.display = 'none';
-                    }
-                });
-
-                // 6. Si no hay coincidencias con las palabras, mostrar aviso amigable
-                if (encontrados === 0) {
-                    const grid = document.getElementById('contenedor-grid-productos');
-                    if (grid) {
-                        grid.innerHTML = `<p style="grid-column: 1 / -1; text-align: center; font-size: 1.8rem; color: #fff; padding: 4rem;">🔍 No se encontraron productos coincidentes para <strong>"${busqueda}"</strong>.</p>`;
-                    }
-                }
+                // 5. Buscar en la base de datos y dibujar las coincidencias (ver mostrarResultadosBusqueda en js/productos.js)
+                mostrarResultadosBusqueda(busqueda);
             }
         });
     </script>

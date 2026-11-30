@@ -94,6 +94,16 @@ public/                    Raíz estática. Es lo único que el navegador puede 
 lucimakeup_db.sql/         Esquema y datos iniciales
 ```
 
+### Cómo se arma el catálogo
+
+El catálogo original (productos con id hasta 408) está escrito a mano en el HTML de las páginas de categoría. Los productos creados desde el panel se leen de la base de datos (`GET /api/productos`) y `js/productos.js` los dibuja:
+
+- **Páginas de categoría:** `agregarProductosNuevos` agrega una sección "Nuevos productos" con los productos cuyo `Categoria_idCategoria` corresponde a la página y cuyo id es mayor que `ULTIMO_ID_CATALOGO_FIJO` (408). La correspondencia está en `CATEGORIA_POR_PAGINA`: 1 = `maquillaje.html`, 2 = `cuidadoPersonal.html`, 3 = `hogar.html`, 4 = `papeleria.html`.
+- **Buscador:** el campo de la cabecera lleva a `categorias.html?busqueda=...`, que consulta `/api/productos?buscar=` y dibuja los resultados. Encuentra tanto productos originales como nuevos.
+- **Panel de administración:** la categoría se elige de una lista (Maquillaje, Cuidado Personal, Estilo y Vida, Papelería). Esa elección decide en qué página aparece el producto.
+
+Los productos originales conservan categorías que no coinciden con los nombres de la tabla `categoria` (por ejemplo, los de papelería, 101 a 111, tienen la categoría 1). No afecta al catálogo, porque esos productos ya están escritos en sus páginas. Sí se nota al editarlos en el panel, donde la lista mostrará "Maquillaje" para un producto de papelería. Guardar sin cambiar la lista conserva el valor.
+
 `server.js` publica solo `public/` (`express.static(path.join(__dirname, 'public'))`). Antes publicaba la carpeta completa del proyecto, lo que exponía `server.js`, `package.json` y cualquier `.env` presente. Con `public/`, esas rutas responden 404.
 
 Todo el texto que viene de la base de datos se inserta en las vistas de administración con `textContent`, no con `innerHTML`, para impedir que un nombre o mensaje con HTML se ejecute en el navegador del administrador.
@@ -454,7 +464,8 @@ Antes de usar el sitio con datos reales, en orden de prioridad:
 4. **Registrar pago y dirección de envío.** Guardar la dirección en `pedido` y crear el registro en `pago`, para que la vista de pedidos los muestre.
 5. **Limitar CORS y las peticiones.** `cors()` está abierto a cualquier origen. Con frontend y API en el mismo dominio se puede restringir. Agregar límite de peticiones en login y contacto.
 6. **Recuperar contraseña de verdad.** La pantalla actual es una simulación. Requiere un servicio de envío de correo.
-7. **Paginación** en las vistas de administración y **descontar stock** al confirmar un pedido.
+7. **Catálogo dirigido por la base de datos.** Dibujar todas las tarjetas desde `/api/productos` eliminaría las tarjetas escritas a mano y la constante `ULTIMO_ID_CATALOGO_FIJO`. Antes habría que corregir las categorías de los productos originales y los ids 206, 410 y 501, que están en las páginas pero no en la base de datos.
+8. **Paginación** en las vistas de administración y **descontar stock** al confirmar un pedido.
    - **Limpiar imágenes huérfanas.** Al eliminar un producto o cambiarle la imagen, el archivo anterior se queda en `public/img`. Se puede borrar al actualizar o eliminar el producto, siempre que ningún otro producto use la misma ruta.
    - **Almacenamiento externo de imágenes** (por ejemplo, un bucket de Amazon S3) si el sitio crece o se usa más de una instancia.
-8. **Respaldos automáticos** de la base de datos con `mysqldump` programado.
+9. **Respaldos automáticos** de la base de datos con `mysqldump` programado.
