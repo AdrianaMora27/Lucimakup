@@ -15,6 +15,20 @@ document.addEventListener("DOMContentLoaded", () => {
         return td;
     }
 
+    // Fecha y hora de registro en dos líneas, en la hora local del navegador
+    function celdaFecha(iso) {
+        const td = document.createElement("td");
+        if (!iso) return td;
+        const f = new Date(iso);
+        const dia = document.createElement("span");
+        dia.textContent = f.toLocaleDateString("es-CO", { dateStyle: "medium" });
+        const hora = document.createElement("small");
+        hora.textContent = f.toLocaleTimeString("es-CO", { timeStyle: "short" });
+        hora.style.cssText = "display:block;color:#777;";
+        td.append(dia, hora);
+        return td;
+    }
+
     function boton(texto, clase, accion) {
         const b = document.createElement("button");
         b.type = "button";
@@ -47,7 +61,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     celda(`${u.Nombre} ${u.Apellido || ""}`.trim()),
                     celda(u.telefono),
                     celda(u.Email),
-                    celda(u.fecha_registro ? new Date(u.fecha_registro).toLocaleDateString("es-CO") : ""),
+                    celdaFecha(u.fecha_registro),
                     celda(u.pedidos)
                 );
                 const acciones = document.createElement("td");
