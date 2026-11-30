@@ -1,254 +1,140 @@
 # Lucimakeup Store
 
-Sitio de tienda en línea con Node.js, Express y MySQL. Sirve el frontend estático de `public/` y la API en `/api/*`.
+Tienda en línea de productos de belleza, cuidado personal, artículos para el hogar y papelería. Los clientes se registran, arman un carrito y generan pedidos. El administrador gestiona productos, usuarios, pedidos y mensajes de contacto desde un panel propio.
 
-Este documento describe cómo se desplegó en una instancia de AWS Lightsail, con el dominio `luciamakeup.shop` y HTTPS.
+Proyecto académico (ficha ADSO 3186631). Está publicado en una instancia de AWS Lightsail con dominio y HTTPS.
 
-## Arquitectura
+## Características
 
-```
-Navegador --HTTPS--> Nginx (80/443) --> Node.js (127.0.0.1:3000, PM2) --> MySQL (localhost:3306)
-```
+### Para los clientes
+- **Catálogo por categorías:** Maquillaje, Cuidado Personal, Hogar (Estilo y Vida) y Papelería, con búsqueda por nombre o descripción.
+- **Detalle de producto:** se consulta por ID desde la base de datos.
+- **Registro e inicio de sesión:** los datos se guardan en la tabla `cliente`.
+- **Carrito de compras:** se conserva en el navegador (`localStorage`), con cambio de cantidades, eliminación y cupones.
+- **Checkout:** calcula el envío ($8.000, gratis desde $200.000) y registra el pedido y sus productos en la base de datos.
+- **Confirmación del pedido** con resumen de la compra.
+- **Formulario de contacto:** el mensaje queda guardado en la base de datos.
+- **Recuperación de contraseña:** la interfaz existe, pero es una simulación. No envía correos ni cambia contraseñas.
 
-- **Nginx:** recibe el tráfico público y lo reenvía a la app. Termina el HTTPS.
-- **Node.js + PM2:** ejecuta `server.js` y lo mantiene activo.
-- **MySQL:** solo acepta conexiones locales.
-- **Certbot:** emite y renueva el certificado de Let's Encrypt.
+### Para el administrador
+Todas las vistas están enlazadas entre sí y comparten la misma clave de acceso (`ADMIN_KEY`).
 
-## Variables de entorno
-
-Se definen en un archivo `.env` (no se sube al repositorio). El ejemplo está en `.env.example`.
-
-| Variable | Descripción |
+| Vista | Qué permite |
 | --- | --- |
-| `PORT` | Puerto de la app (3000) |
-| `DB_HOST` | Servidor MySQL (`localhost`) |
-| `DB_USER` | Usuario de MySQL |
-| `DB_PASSWORD` | Contraseña de MySQL |
-| `DB_NAME` | Nombre de la base (`lucimakeup_db`) |
-| `DB_PORT` | Puerto de MySQL (3306) |
-| `DB_SSL` | `false` cuando la base está en el mismo servidor |
-| `ADMIN_KEY` | Clave para las rutas `/api/admin` (cabecera `x-admin-key`) |
+| `admin.html` | Crear, editar y eliminar productos (inventario). |
+| `usuarios.html` | Crear, editar y eliminar usuarios registrados. Muestra fecha y hora de registro y cantidad de pedidos de cada uno. Buscador por nombre, apellido o correo. |
+| `pedidos.html` | Ver pedidos con fecha y hora, cliente, productos comprados (imagen, categoría, precio, cantidad), totales y pago. Filtros por estado y búsqueda. |
+| `mensajes.html` | Ver los mensajes del formulario de contacto, con una columna que indica si el correo del remitente pertenece a un usuario registrado. |
+
+## Tecnologías
+
+| Capa | Tecnología |
+| --- | --- |
+| Frontend | HTML, CSS y JavaScript sin framework (carpeta `public/`) |
+| Backend | Node.js 20 + Express 5 |
+| Base de datos | MySQL (driver `mysql2`, pool de conexiones) |
+| Despliegue | AWS Lightsail (Ubuntu), Nginx, PM2, Certbot (Let's Encrypt) |
+
+El detalle de cada decisión y el paso a paso del despliegue están en [docs/ARQUITECTURA_Y_DESPLIEGUE.md](docs/ARQUITECTURA_Y_DESPLIEGUE.md).
+
+## Estructura del proyecto
+
+```
+.
+├── server.js                    # API Express y servidor de archivos estáticos
+├── package.json
+├── .env.example                 # Plantilla de variables de entorno
+├── lucimakeup_db.sql/
+│   └── lucimakeup_db.sql        # Esquema y datos iniciales de MySQL
+├── public/                      # Único directorio que se sirve al navegador
+│   ├── index.html, categorias.html, maquillaje.html, ...   # Tienda
+│   ├── login.html, registro.html, recuperar.html, ...      # Cuenta
+│   ├── carrito.html, checkout.html, confirmacion.html      # Compra
+│   ├── admin.html, usuarios.html, pedidos.html, mensajes.html   # Panel de administración
+│   ├── css/
+│   ├── img/
+│   └── js/
+├── docs/
+│   └── ARQUITECTURA_Y_DESPLIEGUE.md
+├── ACTUALIZACIONES.md           # Cómo publicar cambios nuevos
+└── README.md
+```
 
 ## Ejecución en local
 
-```bash
-npm install
-cp .env.example .env   # y edita los valores
-npm start
-```
-
-La app queda en `http://localhost:3000`.
-
-## Despliegue en AWS Lightsail
-
-### 1. Crear la instancia y abrir puertos
-
-1. En Lightsail, crea una instancia Linux con el blueprint **OS only: Ubuntu** (22.04 o 24.04). El plan de 5 USD o el de 3,50 USD alcanza.
-2. En la pestaña **Networking** de la instancia, en **IPv4 Firewall**, deja estas reglas:
-   - SSH, TCP, puerto 22
-   - HTTP, TCP, puerto 80
-   - HTTPS, TCP, puerto 443
-3. No abras el puerto 3306. MySQL solo se usa dentro del servidor.
-4. En **Networking**, crea una **IP estática** y asóciala a la instancia. Así la dirección no cambia al reiniciar.
-
-### 2. Instalar el software base
-
-Conéctate por SSH (botón **Connect using SSH** en Lightsail, usuario `ubuntu`) y ejecuta:
+Requisitos: Node.js 20 o superior y MySQL.
 
 ```bash
-sudo apt update && sudo apt upgrade -y
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install -y nodejs git nginx mysql-server
-sudo npm install -g pm2
-```
-
-Verifica las versiones:
-
-```bash
-node -v && git --version && nginx -v && mysql --version && pm2 -v
-```
-
-### 3. Clonar el proyecto y crear la base de datos
-
-```bash
-cd ~
 git clone https://github.com/AdrianaMora27/Lucimakup.git
+cd Lucimakup
+npm install
 ```
 
-Crea la base y un usuario propio. Usa una contraseña de **solo letras y números**. Los caracteres especiales, en particular `#`, pueden romper la lectura del `.env`.
+1. Crea la base de datos e importa el esquema:
+   ```bash
+   mysql -u root -p -e "CREATE DATABASE lucimakeup_db CHARACTER SET utf8mb4;"
+   mysql -u root -p lucimakeup_db < lucimakeup_db.sql/lucimakeup_db.sql
+   ```
+   Si MySQL rechaza la importación por las filas de ejemplo de `detallepedido` (apuntan a productos que no existen), consulta la sección 3 del documento técnico.
+2. Copia `.env.example` a `.env` y completa los valores:
+   ```bash
+   cp .env.example .env
+   ```
+3. Inicia el servidor:
+   ```bash
+   npm start
+   ```
+4. Abre `http://localhost:3000`.
 
-```bash
-sudo mysql
-```
+### Variables de entorno
 
-```sql
-CREATE DATABASE lucimakeup_db CHARACTER SET utf8mb4;
-CREATE USER 'lucimakeup'@'localhost' IDENTIFIED BY 'TU_CLAVE_SIMPLE';
-GRANT ALL PRIVILEGES ON lucimakeup_db.* TO 'lucimakeup'@'localhost';
-FLUSH PRIVILEGES;
-EXIT;
-```
-
-El archivo `lucimakeup_db.sql/lucimakeup_db.sql` no crea ni selecciona la base, así que se indica al importar. Además, sus dos filas de ejemplo de `detallepedido` (líneas 88 a 90) apuntan a los productos 1 y 2, que no existen, y MySQL rechaza la llave foránea. Se genera una copia sin esas filas:
-
-```bash
-sed '88,90d' ~/Lucimakup/lucimakeup_db.sql/lucimakeup_db.sql > ~/lucimakeup_limpio.sql
-grep -n "INSERT INTO \`detallepedido\`" ~/lucimakeup_limpio.sql   # no debe mostrar nada
-sudo mysql lucimakeup_db < ~/lucimakeup_limpio.sql
-```
-
-Verifica la importación:
-
-```bash
-sudo mysql lucimakeup_db -e "SHOW TABLES; SELECT COUNT(*) FROM producto;"
-```
-
-### 4. Configurar y arrancar la app
-
-```bash
-cd ~/Lucimakup
-npm install --omit=dev
-cp .env.example .env
-nano .env
-```
-
-Contenido del `.env`:
-
-```
-PORT=3000
-DB_HOST=localhost
-DB_USER=lucimakeup
-DB_PASSWORD=TU_CLAVE_SIMPLE
-DB_NAME=lucimakeup_db
-DB_PORT=3306
-DB_SSL=false
-ADMIN_KEY=una-clave-larga-y-propia
-```
-
-Prueba que conecta a la base (detén con `Ctrl+C`). Debe mostrar `Conectado exitosamente a la base de datos`:
-
-```bash
-node server.js
-```
-
-Inicia la app con PM2 y haz que arranque con el servidor:
-
-```bash
-pm2 start server.js --name lucimakeup
-pm2 save
-pm2 startup
-```
-
-`pm2 startup` imprime una línea que empieza con `sudo env PATH=...`. Hay que ejecutarla. En esta instancia fue:
-
-```bash
-sudo env PATH=$PATH:/usr/bin /usr/lib/node_modules/pm2/bin/pm2 startup systemd -u ubuntu --hp /home/ubuntu
-pm2 save
-```
-
-Verifica:
-
-```bash
-pm2 status
-systemctl is-enabled pm2-ubuntu            # debe responder: enabled
-curl -s localhost:3000/api/productos | head -c 300
-```
-
-### 5. Configurar Nginx como proxy inverso
-
-```bash
-sudo nano /etc/nginx/sites-available/lucimakeup
-```
-
-Contenido:
-
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
-    server_name luciamakeup.shop www.luciamakeup.shop;
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-Activa el sitio, quita el de ejemplo, valida y recarga:
-
-```bash
-sudo ln -s /etc/nginx/sites-available/lucimakeup /etc/nginx/sites-enabled/lucimakeup
-sudo rm /etc/nginx/sites-enabled/default
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-### 6. Configurar el DNS
-
-En el proveedor del dominio, crea registros que apunten a la IP estática de la instancia:
-
-| Tipo | Nombre | Valor |
+| Variable | Descripción | Ejemplo |
 | --- | --- | --- |
-| `A` | `@` (luciamakeup.shop) | IP estática |
-| `A` o `CNAME` | `www` | IP estática (o `luciamakeup.shop`) |
+| `PORT` | Puerto de la aplicación | `3000` |
+| `DB_HOST` | Servidor MySQL | `localhost` |
+| `DB_USER` | Usuario de MySQL | `lucimakeup` |
+| `DB_PASSWORD` | Contraseña de MySQL | |
+| `DB_NAME` | Nombre de la base | `lucimakeup_db` |
+| `DB_PORT` | Puerto de MySQL | `3306` |
+| `DB_SSL` | `true` solo si la base es remota y exige SSL | `false` |
+| `ADMIN_KEY` | Clave para las rutas `/api/admin` y las vistas de administración | |
 
-Verifica desde el servidor:
+El archivo `.env` no se sube al repositorio. Usa contraseñas y claves de solo letras y números: el carácter `#` se lee como comentario y corta el valor.
 
-```bash
-dig +short luciamakeup.shop
-dig +short www.luciamakeup.shop
-```
+## Acceso al panel de administración
 
-Ambos deben devolver la IP de la instancia. Prueba `http://luciamakeup.shop` en el navegador.
+1. Inicia sesión con un correo que contenga `admin`, por ejemplo `admin@lucimakeup.com`. Aparece el enlace "Panel Admin" en el menú.
+2. Al abrir cualquier vista de administración, el navegador pide la clave. Debe coincidir con `ADMIN_KEY` del `.env` del servidor. Se guarda solo durante la sesión de la pestaña.
 
-### 7. Activar HTTPS con Certbot
+El servidor valida la clave en cada petición a `/api/admin`. El inicio de sesión no basta para modificar datos.
 
-```bash
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d luciamakeup.shop -d www.luciamakeup.shop
-```
+## API
 
-Indica un correo, acepta los términos y elige la opción de **redirigir HTTP a HTTPS**. Comprueba la renovación automática:
+| Método y ruta | Acceso | Descripción |
+| --- | --- | --- |
+| `GET /api/productos` | Público | Lista productos. Admite `?buscar=` |
+| `GET /api/productos/:id` | Público | Detalle de un producto |
+| `POST /api/registro` | Público | Registra un cliente |
+| `POST /api/login` | Público | Valida correo y contraseña |
+| `POST /api/contacto` | Público | Guarda un mensaje de contacto |
+| `POST /api/pedido` | Público | Registra un pedido con sus productos |
+| `POST` `PUT` `DELETE /api/admin/productos` | `x-admin-key` | CRUD de productos |
+| `GET` `POST` `PUT` `DELETE /api/admin/clientes` | `x-admin-key` | CRUD de usuarios |
+| `GET /api/admin/pedidos` | `x-admin-key` | Pedidos con cliente, productos y pago |
+| `GET /api/admin/mensajes` | `x-admin-key` | Mensajes de contacto e indicador de usuario registrado |
 
-```bash
-sudo certbot renew --dry-run
-```
+## Limitaciones conocidas
 
-El sitio queda en `https://luciamakeup.shop`.
+El proyecto es una demostración académica. No es apto para producción con datos reales:
 
-## Comprobaciones finales
+- Las contraseñas se guardan y se comparan en texto plano.
+- `/api/pedido` acepta los precios y totales que envía el navegador.
+- Si el comprador no inició sesión, el pedido se asigna al cliente con ID 1.
+- La dirección de envío y el pago no se guardan en la base de datos, por lo que la vista de pedidos muestra "Sin pago registrado" en los pedidos nuevos.
+- El rol de administrador en el navegador se decide por el correo, y la protección real es la `ADMIN_KEY`.
+- Las vistas de administración no tienen paginación. Los pedidos se limitan a los 200 más recientes.
 
-1. La IP del dominio es una IP estática asociada a la instancia.
-2. Tras `sudo reboot`, el sitio vuelve solo (PM2, Nginx y MySQL arrancan con el servidor).
-3. Funcionan el registro, el inicio de sesión, el carrito, el checkout y el panel de administración.
+## Documentación adicional
 
-## Actualizar el sitio
-
-```bash
-cd ~/Lucimakup && git pull && npm install --omit=dev && pm2 restart lucimakeup
-```
-
-No vuelvas a importar el `.sql` al actualizar: borraría los clientes y pedidos nuevos.
-
-## Comandos útiles
-
-```bash
-pm2 status                      # estado de la app
-pm2 logs lucimakeup             # registros de la app
-pm2 restart lucimakeup          # reiniciar la app
-sudo systemctl status nginx     # estado de Nginx
-sudo nginx -t                   # validar la configuración de Nginx
-sudo systemctl status mysql     # estado de MySQL
-```
-
-## Notas de seguridad
-
-- Las contraseñas de los clientes se guardan y comparan en texto plano en `/api/registro` y `/api/login`. Es aceptable para un proyecto de clase, pero no uses datos ni contraseñas reales.
-- El archivo `.env` no debe subirse al repositorio.
-- Mantén cerrado el puerto 3306 en el firewall de Lightsail.
+- [docs/ARQUITECTURA_Y_DESPLIEGUE.md](docs/ARQUITECTURA_Y_DESPLIEGUE.md): stack, decisiones técnicas, modelo de datos, seguridad y despliegue en AWS Lightsail.
+- [ACTUALIZACIONES.md](ACTUALIZACIONES.md): flujo para subir cambios a GitHub y publicarlos en el servidor.
