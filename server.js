@@ -399,6 +399,42 @@ app.get('/api/admin/pedidos', async (req, res) => {
         res.status(500).json({ exito: false, mensaje: 'Error al consultar los pedidos.' });
     }
 });
+// ------------------------------------------
+// Mensajes de contacto (solo lectura) + indicador de si el correo pertenece a un usuario registrado
+// ------------------------------------------
+app.get('/api/admin/mensajes', async (req, res) => {
+    try {
+        const mensajes = await consultar('SELECT * FROM mensajes_contacto', []);
+        const clientes = await consultar('SELECT idCliente, Nombre, Apellido, Email FROM cliente', []);
+        // La comparación se hace aquí (sin distinguir mayúsculas) para no depender del cotejamiento de las tablas
+        const porCorreo = new Map(clientes.map(c => [String(c.Email).trim().toLowerCase(), c]));
+        const claves = mensajes.length ? Object.keys(mensajes[0]) : [];
+        const claveFecha = claves.find(k => /fecha|created|date|hora/i.test(k));
+        const claveId = claves.find(k => /^id/i.test(k));
+        const lista = mensajes.map(m => {
+            const c = porCorreo.get(String(m.email || '').trim().toLowerCase());
+            return {
+                id: claveId ? m[claveId] : null,
+                fecha: claveFecha ? m[claveFecha] : null,
+                nombre: m.nombre,
+                telefono: m.telefono,
+                email: m.email,
+                mensaje: m.mensaje,
+                es_usuario: Boolean(c),
+                idCliente: c ? c.idCliente : null,
+                nombreCliente: c ? `${c.Nombre} ${c.Apellido || ''}`.trim() : null
+            };
+        });
+        // Más recientes primero: por fecha si existe, si no por ID, si no en orden inverso de inserción
+        if (claveFecha) lista.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+        else if (claveId) lista.sort((a, b) => Number(b.id) - Number(a.id));
+        else lista.reverse();
+        res.status(200).json({ tieneFecha: Boolean(claveFecha), mensajes: lista });
+    } catch (err) {
+        console.error('Error al consultar los mensajes de contacto:', err);
+        res.status(500).json({ exito: false, mensaje: 'Error al consultar los mensajes de contacto.' });
+    }
+});
 // Inicialización del servidor
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

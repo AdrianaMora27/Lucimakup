@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mensajes de contacto - Lucimakeup Store</title>
+    <link rel="stylesheet" href="css/normalize.css">
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #fff0f3; color: #333; margin: 0; padding: 0; }
+        header { background-color: #880e2f; color: white; padding: 2rem; text-align: center; }
+        .admin-container { max-width: 1100px; margin: 3rem auto; padding: 2rem; background: white; border-radius: 1rem; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h2 { color: #880e2f; border-bottom: 2px solid #880e2f; padding-bottom: 0.5rem; margin-bottom: 1.5rem; }
+        .volver-tienda { display: inline-block; margin-bottom: 2rem; margin-right: 2rem; color: #880e2f; text-decoration: none; font-weight: bold; font-size: 1.5rem; }
+        .filtros { display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+        .filtros input, .filtros select { padding: 1rem; border: 1px solid #ccc; border-radius: 0.5rem; font-size: 1.4rem; }
+        .filtros input { flex: 1; min-width: 220px; }
+        .resumen { font-size: 1.3rem; color: #777; margin-bottom: 1rem; }
+        .tabla-scroll { width: 100%; overflow-x: auto; border-radius: 0.5rem; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 0.8rem 1rem; text-align: left; border-bottom: 1px solid #ddd; font-size: 1.3rem; vertical-align: top; }
+        th { background-color: #880e2f; color: white; }
+        th:first-child { border-top-left-radius: 0.5rem; }
+        th:last-child { border-top-right-radius: 0.5rem; }
+        .nowrap { white-space: nowrap; }
+        .sin-fecha th:first-child, .sin-fecha td:first-child { display: none; }
+        td small { display: block; color: #777; overflow-wrap: anywhere; }
+        .correo { overflow-wrap: anywhere; min-width: 240px; }
+        .texto-mensaje { min-width: 240px; overflow-wrap: anywhere; white-space: pre-wrap; }
+        .texto-mensaje.corto { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        .btn-mas { background: none; border: none; color: #880e2f; font-weight: bold; cursor: pointer; padding: 0.3rem 0; font-size: 1.2rem; }
+        .badge { display: inline-block; padding: 0.3rem 0.9rem; border-radius: 1rem; font-size: 1.2rem; font-weight: bold; white-space: nowrap; }
+        .badge.si { background: #d4edda; color: #1e6b32; }
+        .badge.no { background: #eee; color: #666; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Panel de Gestión - Lucimakeup Store</h1>
+        <p>Mensajes de contacto (Módulo Admin)</p>
+    </header>
+    <div class="admin-container">
+        <a href="index.html" class="volver-tienda">← Volver a la Tienda</a>
+        <a href="admin.html" class="volver-tienda">← Gestionar productos</a>
+        <a href="usuarios.html" class="volver-tienda">Gestionar usuarios</a>
+        <a href="pedidos.html" class="volver-tienda">Ver pedidos</a>
+
+        <h2>Mensajes recibidos</h2>
+        <div class="filtros">
+            <input type="search" id="buscador" placeholder="Buscar por nombre, correo o texto del mensaje">
+            <select id="filtro-usuario">
+                <option value="">Todos los remitentes</option>
+                <option value="si">Usuarios registrados</option>
+                <option value="no">No registrados</option>
+            </select>
+        </div>
+        <div class="resumen" id="resumen"></div>
+        <div class="tabla-scroll">
+            <table id="tabla-mensajes">
+                <thead>
+                    <tr>
+                        <th class="nowrap">Fecha y hora</th>
+                        <th>Remitente</th>
+                        <th>Correo</th>
+                        <th>Mensaje</th>
+                        <th class="nowrap">¿Usuario registrado?</th>
+                    </tr>
+                </thead>
+                <tbody id="tabla-mensajes-body"></tbody>
+            </table>
+        </div>
+    </div>
+    <script src="js/adminAuth.js"></script>
+    <script src="js/mensajes.js"></script>
+</body>
+</html>
