@@ -351,6 +351,54 @@ app.delete('/api/admin/clientes/:id', (req, res) => {
         res.status(200).json({ exito: true, mensaje: 'Usuario eliminado.' });
     });
 });
+// ------------------------------------------
+// Consulta de pedidos (solo lectura): pedido + cliente + productos comprados + pago
+// ------------------------------------------
+function consultar(sql, params) {
+    return new Promise((resolve, reject) => {
+        db.query(sql, params, (err, filas) => (err ? reject(err) : resolve(filas)));
+    });
+}
+app.get('/api/admin/pedidos', async (req, res) => {
+    const { buscar, estado } = req.query;
+    const condiciones = [];
+    const params = [];
+    if (buscar) {
+        condiciones.push('(p.idPedido = ? OR c.Nombre LIKE ? OR c.Apellido LIKE ? OR c.Email LIKE ?)');
+        const like = `%${buscar}%`;
+        params.push(Number(buscar) || 0, like, like, like);
+    }
+    if (estado) {
+        condiciones.push('p.Estado = ?');
+        params.push(estado);
+    }
+    const where = condiciones.length ? ' WHERE ' + condiciones.join(' AND ') : '';
+    try {
+        const pedidos = await consultar(
+            'SELECT p.idPedido, p.fecha, p.Estado, p.subtotal, p.impuesto, p.costo_envio, p.total, ' +
+            'c.idCliente, c.Nombre, c.Apellido, c.Email, c.telefono ' +
+            'FROM pedido p JOIN cliente c ON c.idCliente = p.Cliente_idCliente' +
+            where + ' ORDER BY p.fecha DESC, p.idPedido DESC LIMIT 200', params);
+        if (pedidos.length === 0) return res.status(200).json([]);
+        const ids = pedidos.map(p => p.idPedido);
+        const detalles = await consultar(
+            'SELECT d.Pedido_idPedido, d.Producto_idProducto, d.precio_Unitario, d.cantidad, d.SubTotal, ' +
+            'pr.Nombre_Producto, pr.descripcion_producto, pr.imagen, cat.nombre_Categ ' +
+            'FROM detallepedido d ' +
+            'LEFT JOIN producto pr ON pr.idProducto = d.Producto_idProducto ' +
+            'LEFT JOIN categoria cat ON cat.idCategoria = pr.Categoria_idCategoria ' +
+            'WHERE d.Pedido_idPedido IN (?) ORDER BY d.idDetallePedido', [ids]);
+        const pagos = await consultar(
+            'SELECT id_Pedido, monto, metodo_Pago, estado_Pago, fecha_Pago FROM pago WHERE id_Pedido IN (?)', [ids]);
+        const porPedido = new Map(pedidos.map(p => [p.idPedido, { ...p, productos: [], pago: null }]));
+        detalles.forEach(d => porPedido.get(d.Pedido_idPedido).productos.push(d));
+        pagos.forEach(g => { porPedido.get(g.id_Pedido).pago = g; });
+        res.status(200).json([...porPedido.values()]);
+    } catch (err) {
+        console.error('Error al consultar los pedidos:', err);
+        res.status(500).json({ exito: false, mensaje: 'Error al consultar los pedidos.' });
+    }
+});
 // Inicialización del servidor
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
