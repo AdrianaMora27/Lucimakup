@@ -21,7 +21,7 @@ Todas las vistas están enlazadas entre sí y comparten la misma clave de acceso
 
 | Vista | Qué permite |
 | --- | --- |
-| `admin.html` | Crear, editar y eliminar productos (inventario). |
+| `admin.html` | Crear, editar y eliminar productos (inventario). La imagen se sube desde el computador, con vista previa, y se guarda en la carpeta `img`. |
 | `usuarios.html` | Crear, editar y eliminar usuarios registrados. Muestra fecha y hora de registro y cantidad de pedidos de cada uno. Buscador por nombre, apellido o correo. |
 | `pedidos.html` | Ver pedidos con fecha y hora, cliente, productos comprados (imagen, categoría, precio, cantidad), totales y pago. Filtros por estado y búsqueda. |
 | `mensajes.html` | Ver los mensajes del formulario de contacto, con una columna que indica si el correo del remitente pertenece a un usuario registrado. |
@@ -119,6 +119,7 @@ El servidor valida la clave en cada petición a `/api/admin`. El inicio de sesi�
 | `POST /api/contacto` | Público | Guarda un mensaje de contacto |
 | `POST /api/pedido` | Público | Registra un pedido con sus productos |
 | `POST` `PUT` `DELETE /api/admin/productos` | `x-admin-key` | CRUD de productos |
+| `POST /api/admin/imagenes` | `x-admin-key` | Sube una imagen (JPG, PNG, WEBP o GIF, máx. 5 MB) a `public/img` y devuelve su ruta |
 | `GET` `POST` `PUT` `DELETE /api/admin/clientes` | `x-admin-key` | CRUD de usuarios |
 | `GET /api/admin/pedidos` | `x-admin-key` | Pedidos con cliente, productos y pago |
 | `GET /api/admin/mensajes` | `x-admin-key` | Mensajes de contacto e indicador de usuario registrado |

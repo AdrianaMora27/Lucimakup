@@ -146,6 +146,7 @@ Exigen la cabecera `x-admin-key`.
 | Método y ruta | Descripción |
 | --- | --- |
 | `POST /admin/productos`, `PUT` y `DELETE /admin/productos/:id` | CRUD de productos |
+| `POST /admin/imagenes?nombre=<archivo>` | Recibe la imagen como cuerpo binario (`Content-Type: image/jpeg`, `image/png`, `image/webp` o `image/gif`, máximo 5 MB). La guarda en `public/img` y responde `{ exito, ruta: "img/<nombre>" }`. Esa ruta es la que se guarda en `producto.imagen` |
 | `GET /admin/clientes` | Lista de usuarios con cantidad de pedidos. Parámetro `buscar`. Nunca devuelve la contraseña |
 | `POST /admin/clientes`, `PUT` y `DELETE /admin/clientes/:id` | CRUD de usuarios |
 | `GET /admin/pedidos` | Pedidos con cliente, productos (nombre, imagen, categoría, precio, cantidad) y pago. Parámetros `buscar` y `estado`. Máximo 200 |
@@ -164,6 +165,7 @@ Códigos de respuesta de administración: `403` si la clave es incorrecta, `500`
 | Puertos | Solo 22, 80 y 443. MySQL (3306) y Node (3000) no se exponen |
 | MySQL | Usuario propio con permisos solo sobre `lucimakeup_db`, sin acceso remoto |
 | XSS en el panel | Los datos de usuarios y mensajes se pintan con `textContent` |
+| Subida de imágenes | El formato se identifica por los primeros bytes del archivo, no por la extensión ni el tipo declarado. Se admiten JPG, PNG, WEBP y GIF. SVG no se admite porque puede contener scripts. El nombre final se genera en el servidor (nombre original reducido a `a-z`, `0-9` y guiones, más un sufijo aleatorio y la extensión detectada), por lo que no hay recorrido de rutas ni se sobrescriben imágenes existentes |
 | HTTPS | Certificado de Let's Encrypt y redirección de HTTP a HTTPS |
 
 El inicio de sesión del navegador decide qué enlaces se muestran, pero no autoriza nada por sí mismo. La protección real de los datos es la `ADMIN_KEY`, que el servidor verifica en cada petición.
@@ -323,6 +325,8 @@ server {
 }
 ```
 
+Agrega también `client_max_body_size 6m;` dentro del bloque `server`, justo debajo de `server_name`. Nginx rechaza por defecto cuerpos de más de 1 MB con un error 413, y sin esa línea no se podrían subir imágenes de productos de mayor tamaño (el límite de la aplicación es 5 MB). Certbot conserva esta línea al editar el archivo.
+
 Activa el sitio, quita el de ejemplo, valida y recarga:
 
 ```bash
@@ -393,6 +397,13 @@ Reglas:
 
 El flujo completo, con ramas de trabajo y cómo volver a una versión anterior, está en [ACTUALIZACIONES.md](../ACTUALIZACIONES.md).
 
+### Imágenes de productos subidas desde el panel
+
+- Las imágenes se guardan en `~/Lucimakup/public/img` del servidor y quedan como archivos sin versionar para git. El `git pull` no las borra ni entra en conflicto, porque el nombre incluye un sufijo aleatorio.
+- Esas imágenes **no están en GitHub ni en tu computador**. Un respaldo (instantánea de Lightsail) las incluye. Si necesitas llevarlas al repositorio: `scp -r ubuntu@<IP>:~/Lucimakup/public/img/ ./public/` y haz commit.
+- Si recreas la instancia desde GitHub sin restaurar un respaldo, los productos subidos desde el panel perderán su imagen, aunque sigan en la base de datos.
+- Al eliminar o reemplazar un producto, su imagen anterior no se borra de `img` (ver sección 10).
+
 ### Comandos útiles
 
 ```bash
@@ -444,4 +455,6 @@ Antes de usar el sitio con datos reales, en orden de prioridad:
 5. **Limitar CORS y las peticiones.** `cors()` está abierto a cualquier origen. Con frontend y API en el mismo dominio se puede restringir. Agregar límite de peticiones en login y contacto.
 6. **Recuperar contraseña de verdad.** La pantalla actual es una simulación. Requiere un servicio de envío de correo.
 7. **Paginación** en las vistas de administración y **descontar stock** al confirmar un pedido.
+   - **Limpiar imágenes huérfanas.** Al eliminar un producto o cambiarle la imagen, el archivo anterior se queda en `public/img`. Se puede borrar al actualizar o eliminar el producto, siempre que ningún otro producto use la misma ruta.
+   - **Almacenamiento externo de imágenes** (por ejemplo, un bucket de Amazon S3) si el sitio crece o se usa más de una instancia.
 8. **Respaldos automáticos** de la base de datos con `mysqldump` programado.

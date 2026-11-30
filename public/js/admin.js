@@ -1,5 +1,15 @@
+// Muestra (o esconde) la vista previa de la imagen. Funciona con rutas del servidor o con archivos locales (blob:).
+function mostrarVistaPrevia(src) {
+    const img = document.getElementById("vista-previa");
+    if (!img) return;
+    if (src) { img.src = src.startsWith("blob:") || src.startsWith("/") ? src : "/" + src; img.style.display = "block"; }
+    else { img.removeAttribute("src"); img.style.display = "none"; }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     if (!protegerPaginaAdmin()) return;
+    const inputArchivo = document.getElementById("archivo-imagen");
+    const inputRuta = document.getElementById("imagen");
     const formProducto = document.getElementById("form-producto");
     const tablaBody = document.getElementById("tabla-productos-body");
     const btnSubmitText = document.getElementById("btn-submit-text");
@@ -36,9 +46,41 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // Al elegir un archivo se valida y se muestra la vista previa. La subida ocurre al guardar el producto.
+    inputArchivo.addEventListener("change", () => {
+        const archivo = inputArchivo.files[0];
+        if (!archivo) { mostrarVistaPrevia(inputRuta.value.trim()); return; }
+        if (!TIPOS_IMAGEN.includes(archivo.type)) {
+            alert("Formato no admitido. Usa JPG, PNG, WEBP o GIF.");
+            inputArchivo.value = "";
+            mostrarVistaPrevia(inputRuta.value.trim());
+            return;
+        }
+        if (archivo.size > MAX_IMAGEN_BYTES) {
+            alert("La imagen supera el tamaño máximo de 5 MB.");
+            inputArchivo.value = "";
+            mostrarVistaPrevia(inputRuta.value.trim());
+            return;
+        }
+        mostrarVistaPrevia(URL.createObjectURL(archivo));
+    });
+    inputRuta.addEventListener("input", () => { if (!inputArchivo.files[0]) mostrarVistaPrevia(inputRuta.value.trim()); });
+
     // Enviar formulario (Crear o Actualizar)
     formProducto.addEventListener("submit", async (e) => {
         e.preventDefault();
+
+        // Si hay un archivo elegido, se sube primero y su ruta reemplaza a la del campo de texto
+        const archivo = inputArchivo.files[0];
+        if (archivo) {
+            try {
+                inputRuta.value = await subirImagenProducto(archivo);
+                inputArchivo.value = "";   // evita volver a subirla si el guardado del producto falla y se reintenta
+            } catch (error) {
+                alert("No se guardó el producto. " + error.message);
+                return;
+            }
+        }
 
         const idProducto = document.getElementById("idProducto").value;
         const datosProducto = {
@@ -64,6 +106,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (resultado.exito) {
                 alert(resultado.mensaje);
                 formProducto.reset();
+                mostrarVistaPrevia("");
                 document.getElementById("idProducto").value = "";
                 btnSubmitText.textContent = "Guardar Producto";
                 cargarProductosAdmin();
@@ -89,6 +132,8 @@ window.prepararEdicion = function(prod) {
     document.getElementById("Stock_Producto").value = prod.Stock_Producto;
     document.getElementById("Categoria_idCategoria").value = prod.Categoria_idCategoria;
     document.getElementById("imagen").value = prod.imagen || "";
+    document.getElementById("archivo-imagen").value = "";
+    mostrarVistaPrevia(prod.imagen || "");
     document.getElementById("btn-submit-text").textContent = "Actualizar Producto";
     window.scrollTo({ top: 0, behavior: 'smooth' });
 };

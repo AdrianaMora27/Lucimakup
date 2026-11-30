@@ -1,5 +1,7 @@
 require('dotenv').config();
 const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
@@ -435,6 +437,58 @@ app.get('/api/admin/mensajes', async (req, res) => {
         res.status(500).json({ exito: false, mensaje: 'Error al consultar los mensajes de contacto.' });
     }
 });
+// ------------------------------------------
+// Subida de imágenes de productos: se guardan en public/img y se devuelve la ruta relativa ("img/archivo.ext")
+// ------------------------------------------
+const DIR_IMG = path.join(__dirname, 'public', 'img');
+const MAX_IMG_BYTES = 5 * 1024 * 1024;
+// Identifica el formato por los primeros bytes del archivo (no se confía en la extensión ni en el tipo declarado).
+// SVG no se admite: puede contener scripts.
+function detectarImagen(b) {
+    if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'jpg';
+    if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))) return 'png';
+    if (b.length >= 6 && ['GIF87a', 'GIF89a'].includes(b.subarray(0, 6).toString('latin1'))) return 'gif';
+    if (b.length >= 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+    return null;
+}
+// Convierte el nombre original en un texto simple (solo a-z, 0-9 y guiones). Elimina rutas y caracteres especiales.
+function nombreSeguro(original) {
+    const base = String(original || '').replace(/\.[^.]*$/, '');
+    const slug = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    return slug || 'producto';
+}
+app.post('/api/admin/imagenes',
+    express.raw({ type: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], limit: MAX_IMG_BYTES }),
+    async (req, res) => {
+        const datos = req.body;
+        if (!Buffer.isBuffer(datos) || datos.length === 0) {
+            return res.status(415).json({ exito: false, mensaje: 'Formato no admitido. Sube una imagen JPG, PNG, GIF o WEBP.' });
+        }
+        const extension = detectarImagen(datos);
+        if (!extension) {
+            return res.status(415).json({ exito: false, mensaje: 'El archivo no es una imagen válida (JPG, PNG, GIF o WEBP).' });
+        }
+        // El sufijo aleatorio evita sobrescribir imágenes existentes; la bandera 'wx' falla si el archivo ya existe
+        const nombre = `${nombreSeguro(req.query.nombre)}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
+        try {
+            await fs.promises.mkdir(DIR_IMG, { recursive: true });
+            await fs.promises.writeFile(path.join(DIR_IMG, nombre), datos, { flag: 'wx' });
+            res.status(200).json({ exito: true, mensaje: 'Imagen subida.', ruta: `img/${nombre}` });
+        } catch (err) {
+            console.error('Error al guardar la imagen:', err);
+            res.status(500).json({ exito: false, mensaje: 'No se pudo guardar la imagen en el servidor.' });
+        }
+    },
+    // Errores del analizador (por ejemplo, archivo mayor al límite)
+    (err, req, res, next) => {
+        if (err.type === 'entity.too.large') {
+            return res.status(413).json({ exito: false, mensaje: 'La imagen supera el tamaño máximo de 5 MB.' });
+        }
+        console.error('Error al recibir la imagen:', err);
+        res.status(400).json({ exito: false, mensaje: 'No se pudo leer la imagen enviada.' });
+    }
+);
 // Inicialización del servidor
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

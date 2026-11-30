@@ -29,3 +29,21 @@ function protegerPaginaAdmin() {
     sessionStorage.setItem("adminKey", clave);
     return true;
 }
+
+// Sube una imagen de producto a public/img y devuelve su ruta relativa ("img/archivo.ext").
+// Lanza un Error con un mensaje legible si la subida falla.
+const TIPOS_IMAGEN = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const MAX_IMAGEN_BYTES = 5 * 1024 * 1024;
+async function subirImagenProducto(archivo) {
+    if (!TIPOS_IMAGEN.includes(archivo.type)) throw new Error("Formato no admitido. Usa JPG, PNG, WEBP o GIF.");
+    if (archivo.size > MAX_IMAGEN_BYTES) throw new Error("La imagen supera el tamaño máximo de 5 MB.");
+    const respuesta = await fetchAdmin(`/api/admin/imagenes?nombre=${encodeURIComponent(archivo.name)}`, {
+        method: "POST",
+        headers: { "Content-Type": archivo.type },
+        body: archivo
+    });
+    if (respuesta.status === 413) throw new Error("La imagen supera el tamaño que acepta el servidor.");
+    const resultado = await respuesta.json().catch(() => ({}));
+    if (!respuesta.ok || !resultado.exito) throw new Error(resultado.mensaje || `Error ${respuesta.status} al subir la imagen.`);
+    return resultado.ruta;
+}
