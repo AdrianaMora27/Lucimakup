@@ -302,6 +302,18 @@ ALTER TABLE `pedido`
 --
 ALTER TABLE `producto`
   ADD CONSTRAINT `fk_Producto_Categoria1` FOREIGN KEY (`Categoria_idCategoria`) REFERENCES `categoria` (`idCategoria`) ON DELETE CASCADE ON UPDATE CASCADE;
+--
+-- Estructura de tabla para la tabla `mensajes_contacto` (formulario de contacto del portal)
+--
+CREATE TABLE IF NOT EXISTS `mensajes_contacto` (
+  `idMensaje` int(11) NOT NULL AUTO_INCREMENT,
+  `nombre` varchar(100) NOT NULL,
+  `telefono` varchar(15) NOT NULL DEFAULT '',
+  `email` varchar(200) NOT NULL,
+  `mensaje` varchar(500) NOT NULL,
+  `fecha_envio` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`idMensaje`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
