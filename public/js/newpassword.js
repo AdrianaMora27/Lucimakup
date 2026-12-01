@@ -1,59 +1,32 @@
 /**
- * Lógica avanzada y blindada para la creación de nueva contraseña - Lucimakeup Store
+ * Creación de nueva contraseña con el enlace enviado por correo - Lucimakeup Store
  */
-
 document.addEventListener("DOMContentLoaded", () => {
-    // Capturar parámetros de la URL de forma segura
-    const urlParams = new URLSearchParams(window.location.search);
-    const emailCrudo = urlParams.get('email');
-    const tokenCrudo = urlParams.get('token');
-
-    // 🛡️ Sanitización de parámetros entrantes de la URL
-    const email = sanitizarTexto(emailCrudo ? decodeURIComponent(emailCrudo) : '');
-    const token = sanitizarTexto(tokenCrudo || '');
-
-    const mensajeAlerta = document.getElementById('mensajeAlerta');
+    // El token viaja en la URL (?token=...). Es un valor hexadecimal de 64 caracteres generado por el servidor.
+    const token = new URLSearchParams(window.location.search).get('token') || '';
     const form = document.getElementById('formNuevaPassword');
     const inputPass = document.getElementById('password');
     const inputConfirm = document.getElementById('confirmPassword');
 
-    // 🛡️ BLINDAJE EN TIEMPO REAL: Filtrar inputs de contraseña contra caracteres extraños
-    if (inputPass) {
-        inputPass.addEventListener("input", (e) => {
-            e.target.value = e.target.value.replace(/[<>"'`;()]/g, "").trim();
-        });
-    }
-
-    if (inputConfirm) {
-        inputConfirm.addEventListener("input", (e) => {
-            e.target.value = e.target.value.replace(/[<>"'`;()]/g, "").trim();
-        });
-    }
-
-    // Validar que el enlace contenga los parámetros necesarios y válidos
-    if (!email || !token || token.length < 10) {
-        if (mensajeAlerta) {
-            mensajeAlerta.innerHTML = "❌ Enlace inválido, incompleto o expirado. Por favor solicita uno nuevo.";
-            mensajeAlerta.className = "alerta error";
-        }
+    // Un enlace con formato incorrecto ni siquiera muestra el formulario
+    if (!/^[0-9a-f]{64}$/.test(token)) {
+        mostrarAlerta("❌ Enlace inválido o incompleto. Por favor solicita uno nuevo.", "error");
         if (form) form.style.display = "none";
         return;
     }
 
     if (form) {
-        form.addEventListener('submit', (e) => {
+        form.addEventListener('submit', async (e) => {
             e.preventDefault();
-            
-            const pass = inputPass ? inputPass.value.trim() : "";
-            const confirmPass = inputConfirm ? inputConfirm.value.trim() : "";
+            const pass = inputPass ? inputPass.value : "";
+            const confirmPass = inputConfirm ? inputConfirm.value : "";
 
-            // Validación estricta de longitud (Mínimo 6, máximo 50 caracteres)
+            // Validación de longitud (mínimo 6, máximo 50 caracteres)
             if (pass.length < 6 || pass.length > 50) {
-                mostrarAlerta("⚠️ La contraseña debe tener entre 6 y 50 caracteres.", "error");
+                mostrarAlerta("⚠ La contraseña debe tener entre 6 y 50 caracteres.", "error");
                 if (inputPass) inputPass.focus();
                 return;
             }
-
             // Validación de coincidencia exacta
             if (pass !== confirmPass) {
                 mostrarAlerta("❌ Las contraseñas no coinciden. Inténtalo de nuevo.", "error");
@@ -61,14 +34,28 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
-            // Simulación o envío exitoso de actualización
-            mostrarAlerta("✨ ¡Contraseña actualizada con éxito en la base de datos! Redirigiendo al inicio de sesión...", "exito");
-            form.reset();
-
-            // Redirección segura al login
-            setTimeout(() => {
-                window.location.href = 'login.html';
-            }, 2500);
+            const boton = form.querySelector('button[type="submit"]');
+            if (boton) boton.disabled = true;
+            try {
+                const respuesta = await fetch('/api/restablecer', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token, password: pass })
+                });
+                const resultado = await respuesta.json().catch(() => ({}));
+                if (respuesta.ok && resultado.exito) {
+                    mostrarAlerta(`✨ ${resultado.mensaje} Redirigiendo al inicio de sesión...`, "exito");
+                    form.reset();
+                    setTimeout(() => { window.location.href = 'login.html'; }, 2500);
+                } else {
+                    mostrarAlerta(`❌ ${resultado.mensaje || 'No se pudo actualizar la contraseña.'}`, "error");
+                    if (boton) boton.disabled = false;
+                }
+            } catch (error) {
+                console.error("Error de red al restablecer la contraseña:", error);
+                mostrarAlerta("❌ No se pudo conectar con el servidor.", "error");
+                if (boton) boton.disabled = false;
+            }
         });
     }
 });

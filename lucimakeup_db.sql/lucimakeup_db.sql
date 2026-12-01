@@ -314,6 +314,22 @@ CREATE TABLE IF NOT EXISTS `mensajes_contacto` (
   `fecha_envio` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`idMensaje`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+--
+-- Estructura de tabla para la tabla `password_reset` (enlaces de recuperación de contraseña)
+-- Se guarda el hash SHA-256 del token, nunca el token.
+--
+CREATE TABLE IF NOT EXISTS `password_reset` (
+  `idReset` int(11) NOT NULL AUTO_INCREMENT,
+  `Cliente_idCliente` int(11) NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `expira` datetime NOT NULL,
+  `usado` tinyint(1) NOT NULL DEFAULT 0,
+  `creado` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`idReset`),
+  UNIQUE KEY `token_hash_UNIQUE` (`token_hash`),
+  KEY `fk_PasswordReset_Cliente1_idx` (`Cliente_idCliente`),
+  CONSTRAINT `fk_PasswordReset_Cliente1` FOREIGN KEY (`Cliente_idCliente`) REFERENCES `cliente` (`idCliente`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

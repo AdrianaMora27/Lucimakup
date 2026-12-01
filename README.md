@@ -15,7 +15,7 @@ Proyecto académico (ficha ADSO 3186631). Está publicado en una instancia de AW
 - **Checkout:** calcula el envío ($8.000, gratis desde $200.000) y registra el pedido y sus productos en la base de datos.
 - **Confirmación del pedido** con resumen de la compra.
 - **Formulario de contacto:** el mensaje queda guardado en la base de datos.
-- **Recuperación de contraseña:** la interfaz existe, pero es una simulación. No envía correos ni cambia contraseñas.
+- **Recuperación de contraseña:** el cliente indica su correo y recibe un enlace de un solo uso, válido por 60 minutos, para crear una nueva contraseña.
 
 ### Para el administrador
 Todas las vistas están enlazadas entre sí y comparten la misma clave de acceso (`ADMIN_KEY`).
@@ -99,6 +99,12 @@ npm install
 | `DB_PORT` | Puerto de MySQL | `3306` |
 | `DB_SSL` | `true` solo si la base es remota y exige SSL | `false` |
 | `ADMIN_KEY` | Clave para las rutas `/api/admin` y las vistas de administración | |
+| `APP_URL` | URL pública del sitio. Se usa para armar el enlace del correo de recuperación | `https://luciamakeup.shop` |
+| `SMTP_HOST` | Servidor SMTP. Si queda vacío, el enlace solo se escribe en la consola del servidor | `127.0.0.1` |
+| `SMTP_PORT` | Puerto SMTP | `1025` |
+| `SMTP_SECURE` | `true` solo para SMTP sobre TLS directo (puerto 465) | `false` |
+| `SMTP_USER`, `SMTP_PASSWORD` | Credenciales SMTP, si el servidor las exige | |
+| `MAIL_FROM` | Remitente de los correos | `Lucimakeup Store <no-responder@luciamakeup.shop>` |
 
 El archivo `.env` no se sube al repositorio. Usa contraseñas y claves de solo letras y números: el carácter `#` se lee como comentario y corta el valor.
 
@@ -119,6 +125,8 @@ El servidor valida la clave en cada petición a `/api/admin`. El inicio de sesi�
 | `POST /api/login` | Público | Valida correo y contraseña |
 | `POST /api/contacto` | Público | Guarda un mensaje de contacto |
 | `POST /api/pedido` | Público | Registra un pedido con sus productos |
+| `POST /api/recuperar` | Público | Envía por correo el enlace para restablecer la contraseña |
+| `POST /api/restablecer` | Público | Cambia la contraseña con el token del enlace |
 | `POST` `PUT` `DELETE /api/admin/productos` | `x-admin-key` | CRUD de productos |
 | `POST /api/admin/imagenes` | `x-admin-key` | Sube una imagen (JPG, PNG, WEBP o GIF, máx. 5 MB) a `public/img` y devuelve su ruta |
 | `GET` `POST` `PUT` `DELETE /api/admin/clientes` | `x-admin-key` | CRUD de usuarios |

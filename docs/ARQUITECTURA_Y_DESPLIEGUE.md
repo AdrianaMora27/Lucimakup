@@ -58,6 +58,7 @@ Puntos clave:
 | Backend | Node.js 20 + Express 5 | Un solo lenguaje en cliente y servidor, y una API pequeña (menos de veinte rutas). Express 5 requiere Node 18 o superior. |
 | Base de datos | MySQL con `mysql2` | El esquema es relacional (clientes, pedidos, detalle, productos) con claves foráneas. `mysql2` ofrece pool de conexiones y consultas parametrizadas. |
 | Configuración | `dotenv` | Las credenciales viven en un `.env` fuera del repositorio. |
+| Correo | `nodemailer` + SMTP (Mailpit en la instancia) | Envía el enlace de recuperación de contraseña. Con Mailpit los correos no salen a internet: quedan en una bandeja web local, que basta para una demostración. Cambiar a un proveedor real solo requiere modificar variables de entorno. |
 | Proxy web | Nginx | Termina HTTPS, reenvía a Node y mantiene a Node sin exposición directa. |
 | Procesos | PM2 | Reinicia la aplicación si falla y la arranca con el servidor (`pm2 startup`). |
 | HTTPS | Certbot + Let's Encrypt | Certificado gratuito con renovación automática. |
@@ -118,6 +119,7 @@ categoria 1---N producto 1---N detallepedido N---1 pedido N---1 cliente
                                                     1---N pago
 
 mensajes_contacto   (independiente; se cruza con cliente por correo)
+password_reset      (N---1 cliente; enlaces de recuperación de contraseña)
 ```
 
 | Tabla | Contenido |
@@ -129,6 +131,7 @@ mensajes_contacto   (independiente; se cruza con cliente por correo)
 | `detallepedido` | Producto, pedido, precio unitario, cantidad, subtotal |
 | `pago` | Pedido, monto, método, estado, fecha |
 | `mensajes_contacto` | Nombre, teléfono, correo, mensaje, fecha de envío |
+| `password_reset` | Cliente, hash SHA-256 del token, fecha de expiración, indicador de uso |
 
 Todas las claves foráneas usan `ON DELETE CASCADE`. Eliminar un cliente elimina sus pedidos, y eliminar un producto elimina sus líneas de pedido. La vista de usuarios avisa cuántos pedidos se perderán antes de eliminar.
 
@@ -148,6 +151,8 @@ Base: `https://luciamakeup.shop/api`
 | `POST /login` | Valida correo y contraseña |
 | `POST /contacto` | Guarda un mensaje (`nombre`, `telefono`, `correo`, `mensaje`) |
 | `POST /pedido` | Crea el pedido y sus líneas de detalle |
+| `POST /recuperar` | Recibe `{ correo }`. Responde siempre el mismo mensaje, exista o no el correo. Si existe, genera un token y envía el enlace por correo |
+| `POST /restablecer` | Recibe `{ token, password }` (6 a 50 caracteres). Cambia la contraseña si el token existe, no expiró y no se usó |
 
 ### Rutas de administración
 
@@ -177,6 +182,7 @@ Códigos de respuesta de administración: `403` si la clave es incorrecta, `500`
 | XSS en el panel | Los datos de usuarios y mensajes se pintan con `textContent` |
 | Subida de imágenes | El formato se identifica por los primeros bytes del archivo, no por la extensión ni el tipo declarado. Se admiten JPG, PNG, WEBP y GIF. SVG no se admite porque puede contener scripts. El nombre final se genera en el servidor (nombre original reducido a `a-z`, `0-9` y guiones, más un sufijo aleatorio y la extensión detectada), por lo que no hay recorrido de rutas ni se sobrescriben imágenes existentes |
 | HTTPS | Certificado de Let's Encrypt y redirección de HTTP a HTTPS |
+| Recuperación de contraseña | El token son 32 bytes aleatorios (`crypto.randomBytes`). En la base solo se guarda su hash SHA-256. Vale 60 minutos y se usa una sola vez: el uso se marca con un `UPDATE ... WHERE usado = 0 AND expira > NOW()`, por lo que dos peticiones simultáneas no pueden consumirlo a la vez. Pedir un enlace nuevo invalida los anteriores. La respuesta de `/recuperar` no revela si el correo está registrado. Hay un límite de 3 solicitudes por hora por correo y 10 cada 15 minutos por IP (en memoria, se reinicia con el servidor). El enlace se arma con `APP_URL`, no con la cabecera `Host` de la petición |
 
 El inicio de sesión del navegador decide qué enlaces se muestran, pero no autoriza nada por sí mismo. La protección real de los datos es la `ADMIN_KEY`, que el servidor verifica en cada petición.
 
@@ -246,9 +252,9 @@ Verifica la importación:
 sudo mysql lucimakeup_db -e "SHOW TABLES; SELECT COUNT(*) FROM producto;"
 ```
 
-Deben aparecer siete tablas, incluida `mensajes_contacto`.
+Deben aparecer ocho tablas, incluidas `mensajes_contacto` y `password_reset`.
 
-> **Instalaciones anteriores:** si la base se creó antes de que el script incluyera `mensajes_contacto`, esa tabla no existe y el formulario de contacto falla. Créala sin tocar el resto:
+> **Instalaciones anteriores:** si la base se creó antes de que el script incluyera `mensajes_contacto` o `password_reset`, esas tablas no existen y el formulario de contacto o la recuperación de contraseña fallan. Créalas sin tocar el resto. Primero `mensajes_contacto`:
 > ```bash
 > sudo mysql lucimakeup_db -e "CREATE TABLE IF NOT EXISTS mensajes_contacto (
 >   idMensaje int(11) NOT NULL AUTO_INCREMENT,
@@ -281,9 +287,13 @@ DB_NAME=lucimakeup_db
 DB_PORT=3306
 DB_SSL=false
 ADMIN_KEY=una-clave-larga-y-propia
+APP_URL=https://luciamakeup.shop
+SMTP_HOST=127.0.0.1
+SMTP_PORT=1025
+MAIL_FROM=Lucimakeup Store <no-responder@luciamakeup.shop>
 ```
 
-Prueba que conecta a la base (detén con `Ctrl+C`). Debe mostrar `Conectado exitosamente a la base de datos`:
+Las variables de correo se explican en la sección 7.9. Prueba que conecta a la base (detén con `Ctrl+C`). Debe mostrar `Conectado exitosamente a la base de datos`:
 
 ```bash
 node server.js
@@ -389,6 +399,94 @@ El sitio queda en `https://luciamakeup.shop`.
 4. Funcionan las cuatro vistas del panel de administración con la `ADMIN_KEY`.
 5. `https://luciamakeup.shop/server.js` y `https://luciamakeup.shop/package.json` responden 404.
 
+### 7.9 Correo para la recuperación de contraseña
+
+La aplicación envía el correo con `nodemailer` a un servidor SMTP que se define en el `.env`. Para esta demostración se usa **Mailpit** en la misma instancia: es un servidor SMTP de pruebas que **recibe** los correos y los muestra en una bandeja web, pero no los entrega a buzones reales de internet.
+
+Se descartó instalar un servidor de correo completo (Postfix) para entregar a buzones reales, por estas razones:
+
+- AWS restringe por defecto el puerto 25 de salida en sus instancias, y levantar la restricción exige una solicitud a AWS.
+- Los correos enviados directamente desde una IP de AWS sin DNS inverso, SPF ni DKIM suelen llegar a la carpeta de spam o ser rechazados por Gmail y Outlook.
+- Para entregar correo real conviene un proveedor SMTP (Amazon SES, Brevo, Gmail con contraseña de aplicación). El código no cambia: solo las variables `SMTP_*` y `MAIL_FROM`.
+
+**Instalar Mailpit**
+
+```bash
+sudo sh < <(curl -sL https://raw.githubusercontent.com/axllent/mailpit/develop/install.sh)
+mailpit version
+```
+
+El script instala el binario en `/usr/local/bin/mailpit`. Revisa su contenido antes de ejecutarlo si lo prefieres.
+
+**Ejecutarlo como servicio.** Mailpit escucha por defecto en `0.0.0.0`, lo que expondría la bandeja a internet. Se fija a `127.0.0.1`:
+
+```bash
+sudo tee /etc/systemd/system/mailpit.service > /dev/null <<'EOF'
+[Unit]
+Description=Mailpit (SMTP de pruebas)
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/mailpit --listen 127.0.0.1:8025 --smtp 127.0.0.1:1025 --database /var/lib/mailpit/mailpit.db
+DynamicUser=yes
+StateDirectory=mailpit
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now mailpit
+systemctl is-active mailpit            # debe responder: active
+```
+
+**Crear la tabla `password_reset`** en una base ya existente (no hace falta si importaste el script actual):
+
+```bash
+sudo mysql lucimakeup_db <<'SQL'
+CREATE TABLE IF NOT EXISTS `password_reset` (
+  `idReset` int(11) NOT NULL AUTO_INCREMENT,
+  `Cliente_idCliente` int(11) NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `expira` datetime NOT NULL,
+  `usado` tinyint(1) NOT NULL DEFAULT 0,
+  `creado` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`idReset`),
+  UNIQUE KEY `token_hash_UNIQUE` (`token_hash`),
+  KEY `fk_PasswordReset_Cliente1_idx` (`Cliente_idCliente`),
+  CONSTRAINT `fk_PasswordReset_Cliente1` FOREIGN KEY (`Cliente_idCliente`) REFERENCES `cliente` (`idCliente`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+SQL
+```
+
+**Variables del `.env`** (añádelas y reinicia con `pm2 restart lucimakeup --update-env`):
+
+```
+APP_URL=https://luciamakeup.shop
+SMTP_HOST=127.0.0.1
+SMTP_PORT=1025
+MAIL_FROM=Lucimakeup Store <no-responder@luciamakeup.shop>
+```
+
+Después de actualizar el código, instala la dependencia nueva: `npm install --omit=dev`.
+
+**Ver la bandeja.** La interfaz de Mailpit no tiene contraseña, por eso solo escucha en local. Para abrirla desde tu computador, usa un túnel SSH (necesita la llave `.pem` de la instancia, que se descarga desde la cuenta de Lightsail):
+
+```bash
+ssh -i LLAVE.pem -L 8025:127.0.0.1:8025 ubuntu@<IP-ESTATICA>
+```
+
+y abre `http://localhost:8025` en tu navegador. No abras el puerto 8025 en el firewall de Lightsail sin restringirlo a tu IP.
+
+**Probar el flujo**
+
+1. En `https://luciamakeup.shop/recuperar.html`, escribe el correo de un usuario registrado.
+2. El correo aparece en la bandeja de Mailpit. Abre el enlace que contiene.
+3. Escribe la contraseña nueva e inicia sesión con ella.
+4. Abre el mismo enlace otra vez: debe indicar que ya fue usado.
+
+Si el correo no aparece, revisa `pm2 logs lucimakeup` (el error de envío se registra allí) y `systemctl status mailpit`.
+
 ## 8. Operación y mantenimiento
 
 ### Publicar cambios
@@ -463,7 +561,7 @@ Antes de usar el sitio con datos reales, en orden de prioridad:
 3. **Autenticación real.** Reemplazar la `ADMIN_KEY` compartida y el rol deducido por el correo por sesiones o tokens (JWT) con un campo de rol en la tabla `cliente`.
 4. **Registrar pago y dirección de envío.** Guardar la dirección en `pedido` y crear el registro en `pago`, para que la vista de pedidos los muestre.
 5. **Limitar CORS y las peticiones.** `cors()` está abierto a cualquier origen. Con frontend y API en el mismo dominio se puede restringir. Agregar límite de peticiones en login y contacto.
-6. **Recuperar contraseña de verdad.** La pantalla actual es una simulación. Requiere un servicio de envío de correo.
+6. **Entregar correo real.** Mailpit solo recibe los correos en la propia instancia. Para que lleguen a bandejas reales hay que usar un proveedor SMTP (Amazon SES con dominio verificado, Brevo u otro) y cambiar las variables `SMTP_*` y `MAIL_FROM`. El límite de solicitudes de recuperación vive en memoria; con más de una instancia habría que moverlo a la base de datos.
 7. **Catálogo dirigido por la base de datos.** Dibujar todas las tarjetas desde `/api/productos` eliminaría las tarjetas escritas a mano y la constante `ULTIMO_ID_CATALOGO_FIJO`. Antes habría que corregir las categorías de los productos originales y los ids 206, 410 y 501, que están en las páginas pero no en la base de datos.
 8. **Paginación** en las vistas de administración y **descontar stock** al confirmar un pedido.
    - **Limpiar imágenes huérfanas.** Al eliminar un producto o cambiarle la imagen, el archivo anterior se queda en `public/img`. Se puede borrar al actualizar o eliminar el producto, siempre que ningún otro producto use la misma ruta.

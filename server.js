@@ -2,11 +2,14 @@ require('dotenv').config();
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const nodemailer = require('nodemailer');
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
 
 const app = express();
+// Detrás de Nginx: toma la IP real del cliente desde X-Forwarded-For (solo un salto de proxy)
+app.set('trust proxy', 1);
 
 // Middlewares de seguridad y procesamiento
 app.use(express.json());
@@ -489,6 +492,120 @@ app.post('/api/admin/imagenes',
         res.status(400).json({ exito: false, mensaje: 'No se pudo leer la imagen enviada.' });
     }
 );
+// ==========================================
+// RECUPERACIÓN DE CONTRASEÑA (correo con enlace de un solo uso)
+// ==========================================
+const MINUTOS_VALIDEZ_TOKEN = 60;
+const APP_URL = (process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
+
+// Transporte SMTP. Si SMTP_HOST no está definido, el enlace se escribe en la consola del servidor (solo desarrollo).
+const transporteCorreo = process.env.SMTP_HOST
+    ? nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT) || 25,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD || '' } : undefined,
+        // Un SMTP local en la misma instancia no usa un certificado válido para "localhost"
+        tls: { rejectUnauthorized: process.env.SMTP_TLS_STRICT === 'true' }
+    })
+    : null;
+
+function escaparHtml(t) {
+    return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+async function enviarCorreoRecuperacion(destino, nombre, enlace) {
+    if (!transporteCorreo) {
+        console.log(`[DESARROLLO] SMTP_HOST no definido. Enlace de recuperación para ${destino}: ${enlace}`);
+        return;
+    }
+    const saludo = nombre ? `Hola ${nombre},` : 'Hola,';
+    await transporteCorreo.sendMail({
+        from: process.env.MAIL_FROM || 'Lucimakeup Store <no-responder@localhost>',
+        to: destino,
+        subject: 'Restablece tu contraseña de Lucimakeup Store',
+        text: `${saludo}\n\nRecibimos una solicitud para restablecer tu contraseña.\n` +
+              `Abre este enlace para crear una nueva (vale ${MINUTOS_VALIDEZ_TOKEN} minutos y se puede usar una sola vez):\n\n${enlace}\n\n` +
+              'Si no fuiste tú, ignora este mensaje: tu contraseña no cambiará.\n\nLucimakeup Store',
+        html: `<p>${escaparHtml(saludo)}</p>` +
+              '<p>Recibimos una solicitud para restablecer tu contraseña.</p>' +
+              `<p><a href="${escaparHtml(enlace)}">Crear una nueva contraseña</a></p>` +
+              `<p>El enlace vale ${MINUTOS_VALIDEZ_TOKEN} minutos y se puede usar una sola vez.</p>` +
+              '<p>Si no fuiste tú, ignora este mensaje: tu contraseña no cambiará.</p><p>Lucimakeup Store</p>'
+    });
+}
+
+// Límite de solicitudes en memoria (se reinicia con el servidor): evita usar el formulario para enviar correos en masa
+const solicitudesRecuperacion = new Map();
+function superaLimite(clave, maximo, ventanaMs) {
+    const ahora = Date.now();
+    const recientes = (solicitudesRecuperacion.get(clave) || []).filter(t => ahora - t < ventanaMs);
+    recientes.push(ahora);
+    solicitudesRecuperacion.set(clave, recientes);
+    return recientes.length > maximo;
+}
+setInterval(() => {
+    const ahora = Date.now();
+    for (const [clave, tiempos] of solicitudesRecuperacion) {
+        if (tiempos.every(t => ahora - t > 60 * 60 * 1000)) solicitudesRecuperacion.delete(clave);
+    }
+}, 10 * 60 * 1000).unref();
+
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const MENSAJE_RECUPERACION = 'Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña. Revisa tu bandeja de entrada.';
+
+app.post('/api/recuperar', async (req, res) => {
+    const correo = String((req.body && req.body.correo) || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) || correo.length > 200) {
+        return res.status(400).json({ exito: false, mensaje: 'Ingresa un correo electrónico válido.' });
+    }
+    if (superaLimite('ip:' + req.ip, 10, 15 * 60 * 1000) || superaLimite('correo:' + correo, 3, 60 * 60 * 1000)) {
+        return res.status(429).json({ exito: false, mensaje: 'Demasiadas solicitudes. Inténtalo de nuevo más tarde.' });
+    }
+    // La respuesta es siempre la misma: no revela si el correo está registrado
+    res.status(200).json({ exito: true, mensaje: MENSAJE_RECUPERACION });
+    try {
+        const clientes = await consultar('SELECT idCliente, Nombre FROM cliente WHERE LOWER(Email) = ?', [correo]);
+        if (clientes.length === 0) return;
+        const { idCliente, Nombre } = clientes[0];
+        const token = crypto.randomBytes(32).toString('hex');
+        // Un solo enlace vigente por usuario: se invalidan los anteriores
+        await consultar('UPDATE password_reset SET usado = 1 WHERE Cliente_idCliente = ? AND usado = 0', [idCliente]);
+        await consultar(
+            'INSERT INTO password_reset (Cliente_idCliente, token_hash, expira) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))',
+            [idCliente, hashToken(token), MINUTOS_VALIDEZ_TOKEN]);
+        await enviarCorreoRecuperacion(correo, Nombre, `${APP_URL}/newpassword.html?token=${token}`);
+    } catch (err) {
+        console.error('Error en la recuperación de contraseña:', err.message);
+    }
+});
+
+app.post('/api/restablecer', async (req, res) => {
+    const token = String((req.body && req.body.token) || '');
+    const password = String((req.body && req.body.password) || '');
+    if (!/^[0-9a-f]{64}$/.test(token)) {
+        return res.status(400).json({ exito: false, mensaje: 'El enlace no es válido. Solicita uno nuevo.' });
+    }
+    if (password.length < 6 || password.length > 50) {
+        return res.status(400).json({ exito: false, mensaje: 'La contraseña debe tener entre 6 y 50 caracteres.' });
+    }
+    try {
+        // Marcar el token como usado y comprobar su vigencia en una sola sentencia: dos peticiones simultáneas no pueden usarlo a la vez
+        const marca = await consultar(
+            'UPDATE password_reset SET usado = 1 WHERE token_hash = ? AND usado = 0 AND expira > NOW()', [hashToken(token)]);
+        if (marca.affectedRows === 0) {
+            return res.status(400).json({ exito: false, mensaje: 'El enlace expiró o ya fue usado. Solicita uno nuevo.' });
+        }
+        await consultar(
+            'UPDATE cliente SET Password = ? WHERE idCliente = (SELECT Cliente_idCliente FROM password_reset WHERE token_hash = ?)',
+            [password, hashToken(token)]);
+        res.status(200).json({ exito: true, mensaje: 'Contraseña actualizada. Ya puedes iniciar sesión.' });
+    } catch (err) {
+        console.error('Error al restablecer la contraseña:', err);
+        res.status(500).json({ exito: false, mensaje: 'No se pudo actualizar la contraseña. Inténtalo de nuevo.' });
+    }
+});
+
 // Inicialización del servidor
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

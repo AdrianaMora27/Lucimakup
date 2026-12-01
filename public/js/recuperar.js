@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (formulario) {
-        formulario.addEventListener("submit", (e) => {
+        formulario.addEventListener("submit", async (e) => {
             e.preventDefault();
 
             if (!inputCorreo) return;
@@ -47,27 +47,28 @@ document.addEventListener("DOMContentLoaded", () => {
                 inputCorreo.style.border = "";
             }
 
-            // Generar un token único simulado seguro
-            const tokenSimulado = Math.random().toString(36).substring(2) + Date.now().toString(36);
-            
-            // CONSTRUCCIÓN DE LA URL COMPLETA CON EL ORIGEN DEL SERVIDOR LOCAL
-            const enlaceRecuperacion = `${window.location.origin}/newpassword.html?token=${tokenSimulado}&email=${encodeURIComponent(correoLimpio)}`;
-
-            // Simulación en consola con datos sanitizados
-            console.log("--------------------------------------------------------------------------------");
-            console.log(`📧 [BANDEJA DE ENTRADA SIMULADA - LUCIMAKEUP STORE]`);
-            console.log(`Para: ${correoLimpio}`);
-            console.log(`Asunto: 🔑 Restablece tu contraseña de Lucimakeup Store`);
-            console.log(`Cuerpo: Hola. Has solicitado restablecer tu contraseña.`);
-            console.log("👉 HAZ CLIC EN EL SIGUIENTE ENLACE PARA CREAR TU NUEVA CONTRASEÑA:");
-            console.log(enlaceRecuperacion);
-            console.log("--------------------------------------------------------------------------------");
-
-            // Notificación exitosa
-            mostrarNotificacion(`✨ ¡Correo enviado! Revisa tu bandeja de entrada en ${correoLimpio} para restablecer tu contraseña.`, "success");
-
-            // Limpiar campo
-            inputCorreo.value = "";
+            // El servidor genera el token y envía el correo. La respuesta no revela si el correo está registrado.
+            const boton = formulario.querySelector('button[type="submit"]');
+            if (boton) boton.disabled = true;
+            try {
+                const respuesta = await fetch('/api/recuperar', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ correo: inputCorreo.value.trim() })
+                });
+                const resultado = await respuesta.json().catch(() => ({}));
+                if (respuesta.ok && resultado.exito) {
+                    mostrarNotificacion(`✨ ${resultado.mensaje}`, "success");
+                    inputCorreo.value = "";
+                } else {
+                    mostrarNotificacion(`❌ ${resultado.mensaje || 'No se pudo procesar la solicitud.'}`, "error");
+                }
+            } catch (error) {
+                console.error("Error de red al solicitar la recuperación:", error);
+                mostrarNotificacion("❌ No se pudo conectar con el servidor.", "error");
+            } finally {
+                if (boton) boton.disabled = false;
+            }
         });
     }
 });

@@ -24,6 +24,7 @@
     "dotenv": "^16.4.7",
     "express": "^5.2.1",
     "express-validator": "^7.3.2",
-    "mysql2": "^3.24.5"
+    "mysql2": "^3.24.5",
+    "nodemailer": "^10.6.2"
   }
 }
