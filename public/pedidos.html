@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pedidos - Lucimakeup Store</title>
+    <link rel="stylesheet" href="css/normalize.css">
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #fff0f3; color: #333; margin: 0; padding: 0; }
+        header { background-color: #880e2f; color: white; padding: 2rem; text-align: center; }
+        .admin-container { max-width: 1100px; margin: 3rem auto; padding: 2rem; background: white; border-radius: 1rem; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h2 { color: #880e2f; border-bottom: 2px solid #880e2f; padding-bottom: 0.5rem; margin-bottom: 1.5rem; }
+        .volver-tienda { display: inline-block; margin-bottom: 2rem; margin-right: 2rem; color: #880e2f; text-decoration: none; font-weight: bold; font-size: 1.5rem; }
+        .filtros { display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+        .filtros input, .filtros select { padding: 1rem; border: 1px solid #ccc; border-radius: 0.5rem; font-size: 1.4rem; }
+        .filtros input { flex: 1; min-width: 220px; }
+        .resumen { font-size: 1.3rem; color: #777; margin-bottom: 1rem; }
+        .tabla-scroll { width: 100%; overflow-x: auto; border-radius: 0.5rem; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 0.8rem 1rem; text-align: left; border-bottom: 1px solid #ddd; font-size: 1.3rem; vertical-align: middle; }
+        th { background-color: #880e2f; color: white; }
+        .nowrap { white-space: nowrap; }
+        /* Reglas solo para la tabla principal (.lista), no para la tabla anidada del detalle */
+        .lista > thead > tr > th:nth-child(3), .lista > tbody > tr:not(.fila-detalle) > td:nth-child(3) { min-width: 200px; }
+        .lista > thead > tr > th:nth-child(4), .lista > tbody > tr:not(.fila-detalle) > td:nth-child(4) { min-width: 180px; }
+        .lista > thead > tr > th:nth-child(2), .lista > tbody > tr:not(.fila-detalle) > td:nth-child(2) { white-space: nowrap; }
+        td small.sub { display: block; color: #777; }
+        .cliente small { overflow-wrap: anywhere; }
+        .estado { display: inline-block; padding: 0.3rem 0.9rem; border-radius: 1rem; font-size: 1.2rem; font-weight: bold; background: #eee; color: #444; white-space: nowrap; }
+        .estado.procesando { background: #fff3cd; color: #8a6d00; }
+        .estado.completado, .estado.entregado, .estado.enviado { background: #d4edda; color: #1e6b32; }
+        .estado.cancelado { background: #f8d7da; color: #8a1c28; }
+        .btn-detalle { background-color: #880e2f; color: white; border: none; padding: 0.5rem 1rem; border-radius: 0.4rem; cursor: pointer; font-weight: bold; font-size: 1.2rem; white-space: nowrap; }
+        tr.fila-detalle td { background: #fff7f9; padding: 1.5rem; }
+        .detalle-grid { display: flex; gap: 2rem; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; }
+        .productos { flex: 1 1 520px; min-width: 0; }
+        .productos table th { background: #b5486a; font-size: 1.2rem; }
+        .productos table td, .productos table th { white-space: normal; }
+        .productos td:nth-child(2), .productos td:nth-child(4) { white-space: nowrap; }
+        .producto-info { display: flex; align-items: center; gap: 1rem; }
+        .producto-info img { width: 56px; height: 56px; object-fit: cover; border-radius: 0.5rem; border: 1px solid #eee; flex-shrink: 0; }
+        .producto-info small { display: block; color: #777; }
+        .totales { flex: 0 1 260px; font-size: 1.3rem; }
+        .totales div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.3rem 0; }
+        .totales .total { font-weight: bold; border-top: 1px solid #ccc; margin-top: 0.4rem; padding-top: 0.6rem; font-size: 1.5rem; color: #880e2f; }
+        .totales h3 { margin: 1rem 0 0.4rem; font-size: 1.3rem; color: #880e2f; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Panel de Gestión - Lucimakeup Store</h1>
+        <p>Pedidos realizados (Módulo Admin)</p>
+    </header>
+    <div class="admin-container">
+        <a href="index.html" class="volver-tienda">← Volver a la Tienda</a>
+        <a href="admin.html" class="volver-tienda">← Gestionar productos</a>
+        <a href="usuarios.html" class="volver-tienda">← Gestionar usuarios</a>
+        <a href="mensajes.html" class="volver-tienda">Ver mensajes →</a>
+
+        <h2>Pedidos</h2>
+        <div class="filtros">
+            <input type="search" id="buscador" placeholder="Buscar por N.º de pedido, nombre o correo del cliente">
+            <select id="filtro-estado"><option value="">Todos los estados</option></select>
+        </div>
+        <div class="resumen" id="resumen"></div>
+        <div class="tabla-scroll">
+            <table class="lista">
+                <thead>
+                    <tr>
+                        <th>N.º</th>
+                        <th>Fecha y hora</th>
+                        <th>Cliente</th>
+                        <th>Productos</th>
+                        <th>Total</th>
+                        <th>Estado</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="tabla-pedidos-body"></tbody>
+            </table>
+        </div>
+    </div>
+    <script src="js/adminAuth.js"></script>
+    <script src="js/pedidos.js"></script>
+</body>
+</html>
