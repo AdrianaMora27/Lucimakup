@@ -154,3 +154,6 @@ El proyecto es una demostración académica. No es apto para producción con dat
 
 - [docs/ARQUITECTURA_Y_DESPLIEGUE.md](docs/ARQUITECTURA_Y_DESPLIEGUE.md): stack, decisiones técnicas, modelo de datos, seguridad y despliegue en AWS Lightsail.
 - [ACTUALIZACIONES.md](ACTUALIZACIONES.md): flujo para subir cambios a GitHub y publicarlos en el servidor.
+
+## Documentación
+[Manual de Usuario](./Manual%20de%20usuario.pdf)
