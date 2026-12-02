@@ -1,1 +1,5 @@
 https://github.com/AdrianaMora27/Lucimakup.git
+
+Usuario: admin@lucimakeup.com
+Password: Admin2026*
+PasswordADMIN KEY cambios DB: LuciaDemo2026 
