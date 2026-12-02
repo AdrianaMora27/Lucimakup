@@ -156,4 +156,7 @@ El proyecto es una demostración académica. No es apto para producción con dat
 - [ACTUALIZACIONES.md](ACTUALIZACIONES.md): flujo para subir cambios a GitHub y publicarlos en el servidor.
 
 ## Documentación
-[Manual de Usuario](./Manual%20de%20usuario.pdf)
+* [Manual de Usuario](./Manual%20de%20usuario.pdf)
+* [Modelo Conceptual y Lógico](./Manuales/ModeloConceptualLogico.pdf)
+* [Manual de Despliegue](./Manuales/Despliegue.pdf)
+* [Documentos Técnicos y de Usuario del Software](./Manuales/documentosTecnicosYUsuario%20del%20software.pdf)
