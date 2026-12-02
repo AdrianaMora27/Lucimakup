@@ -58,7 +58,7 @@ Puntos clave:
 | Backend | Node.js 20 + Express 5 | Un solo lenguaje en cliente y servidor, y una API pequeña (menos de veinte rutas). Express 5 requiere Node 18 o superior. |
 | Base de datos | MySQL con `mysql2` | El esquema es relacional (clientes, pedidos, detalle, productos) con claves foráneas. `mysql2` ofrece pool de conexiones y consultas parametrizadas. |
 | Configuración | `dotenv` | Las credenciales viven en un `.env` fuera del repositorio. |
-| Correo | `nodemailer` + SMTP (Mailpit en la instancia) | Envía el enlace de recuperación de contraseña. Con Mailpit los correos no salen a internet: quedan en una bandeja web local, que basta para una demostración. Cambiar a un proveedor real solo requiere modificar variables de entorno. |
+| Correo | `nodemailer` + SMTP de Gmail | Envía el enlace de recuperación de contraseña. Gmail con contraseña de aplicación evita montar y mantener un servidor de correo propio, y los mensajes salen desde los servidores de Google. Cambiar de proveedor solo requiere modificar variables de entorno. |
 | Proxy web | Nginx | Termina HTTPS, reenvía a Node y mantiene a Node sin exposición directa. |
 | Procesos | PM2 | Reinicia la aplicación si falla y la arranca con el servidor (`pm2 startup`). |
 | HTTPS | Certbot + Let's Encrypt | Certificado gratuito con renovación automática. |
@@ -271,7 +271,7 @@ Deben aparecer ocho tablas, incluidas `mensajes_contacto` y `password_reset`.
 
 ```bash
 cd ~/Lucimakup
-npm install --omit=dev
+npm ci --omit=dev
 cp .env.example .env
 nano .env
 ```
@@ -288,9 +288,13 @@ DB_PORT=3306
 DB_SSL=false
 ADMIN_KEY=una-clave-larga-y-propia
 APP_URL=https://luciamakeup.shop
-SMTP_HOST=127.0.0.1
-SMTP_PORT=1025
-MAIL_FROM=Lucimakeup Store <no-responder@luciamakeup.shop>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=tucuenta@gmail.com
+SMTP_PASSWORD=LAS16LETRASDELACONTRASENADEAPLICACION
+SMTP_TLS_STRICT=true
+MAIL_FROM=Lucimakeup Store <tucuenta@gmail.com>
 ```
 
 Las variables de correo se explican en la sección 7.9. Prueba que conecta a la base (detén con `Ctrl+C`). Debe mostrar `Conectado exitosamente a la base de datos`:
@@ -401,46 +405,21 @@ El sitio queda en `https://luciamakeup.shop`.
 
 ### 7.9 Correo para la recuperación de contraseña
 
-La aplicación envía el correo con `nodemailer` a un servidor SMTP que se define en el `.env`. Para esta demostración se usa **Mailpit** en la misma instancia: es un servidor SMTP de pruebas que **recibe** los correos y los muestra en una bandeja web, pero no los entrega a buzones reales de internet.
+La aplicación envía el correo con `nodemailer` a un servidor SMTP definido en el `.env`. En esta instalación se usa **Gmail** con una contraseña de aplicación.
 
-Se descartó instalar un servidor de correo completo (Postfix) para entregar a buzones reales, por estas razones:
+Se descartó instalar un servidor de correo propio (Postfix), por estas razones:
 
 - AWS restringe por defecto el puerto 25 de salida en sus instancias, y levantar la restricción exige una solicitud a AWS.
-- Los correos enviados directamente desde una IP de AWS sin DNS inverso, SPF ni DKIM suelen llegar a la carpeta de spam o ser rechazados por Gmail y Outlook.
-- Para entregar correo real conviene un proveedor SMTP (Amazon SES, Brevo, Gmail con contraseña de aplicación). El código no cambia: solo las variables `SMTP_*` y `MAIL_FROM`.
+- Los correos enviados directamente desde una IP de AWS sin DNS inverso, SPF ni DKIM suelen llegar a spam o ser rechazados por Gmail y Outlook.
+- Con Gmail como relé, los mensajes salen de los servidores de Google y la entrega no depende de la reputación de la IP de la instancia.
 
-**Instalar Mailpit**
+**Requisitos de la cuenta de Gmail**
 
-```bash
-sudo sh < <(curl -sL https://raw.githubusercontent.com/axllent/mailpit/develop/install.sh)
-mailpit version
-```
+- Una cuenta personal, preferiblemente dedicada al proyecto. Las cuentas de trabajo o de centro educativo y las protegidas con Protección Avanzada no ofrecen contraseñas de aplicación.
+- Verificación en dos pasos activada. Sin ella no se pueden crear contraseñas de aplicación.
+- Una contraseña de aplicación, creada en `https://myaccount.google.com/apppasswords`. Son 16 letras: se copian **sin los espacios** que muestra Google. Google las desaconseja en general y las revoca al cambiar la contraseña de la cuenta. Se usan aquí porque la aplicación no implementa "Iniciar sesión con Google".
 
-El script instala el binario en `/usr/local/bin/mailpit`. Revisa su contenido antes de ejecutarlo si lo prefieres.
-
-**Ejecutarlo como servicio.** Mailpit escucha por defecto en `0.0.0.0`, lo que expondría la bandeja a internet. Se fija a `127.0.0.1`:
-
-```bash
-sudo tee /etc/systemd/system/mailpit.service > /dev/null <<'EOF'
-[Unit]
-Description=Mailpit (SMTP de pruebas)
-After=network.target
-
-[Service]
-ExecStart=/usr/local/bin/mailpit --listen 127.0.0.1:8025 --smtp 127.0.0.1:1025 --database /var/lib/mailpit/mailpit.db
-DynamicUser=yes
-StateDirectory=mailpit
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-EOF
-sudo systemctl daemon-reload
-sudo systemctl enable --now mailpit
-systemctl is-active mailpit            # debe responder: active
-```
-
-**Crear la tabla `password_reset`** en una base ya existente (no hace falta si importaste el script actual):
+**1. Crear la tabla `password_reset`** en una base ya existente (no hace falta si se importó el script actual):
 
 ```bash
 sudo mysql lucimakeup_db <<'SQL'
@@ -457,47 +436,78 @@ CREATE TABLE IF NOT EXISTS `password_reset` (
   CONSTRAINT `fk_PasswordReset_Cliente1` FOREIGN KEY (`Cliente_idCliente`) REFERENCES `cliente` (`idCliente`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 SQL
+sudo mysql lucimakeup_db -e "SHOW TABLES;"
 ```
 
-**Variables del `.env`** (añádelas y reinicia con `pm2 restart lucimakeup --update-env`):
+**2. Agregar las variables al `.env`:**
 
 ```
 APP_URL=https://luciamakeup.shop
-SMTP_HOST=127.0.0.1
-SMTP_PORT=1025
-MAIL_FROM=Lucimakeup Store <no-responder@luciamakeup.shop>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=tucuenta@gmail.com
+SMTP_PASSWORD=LAS16LETRASDELACONTRASENADEAPLICACION
+SMTP_TLS_STRICT=true
+MAIL_FROM=Lucimakeup Store <tucuenta@gmail.com>
 ```
 
-Después de actualizar el código, instala la dependencia nueva: `npm install --omit=dev`.
+| Variable | Notas |
+| --- | --- |
+| `SMTP_PORT` y `SMTP_SECURE` | 587 con `SMTP_SECURE=false` usa STARTTLS. La alternativa es 465 con `SMTP_SECURE=true` (TLS directo) |
+| `SMTP_TLS_STRICT` | Con `true` se valida el certificado del servidor. Sin esta variable la aplicación no lo valida, porque está pensada también para un SMTP local sin certificado |
+| `MAIL_FROM` | Debe usar la cuenta de `SMTP_USER`. Gmail suele sustituir un remitente distinto del autenticado |
+| `SMTP_PASSWORD` | Sin espacios, comillas ni `#` |
+| `APP_URL` | Se usa para armar el enlace del correo. Si falta, el enlace apunta a `localhost` |
 
-**Ver la bandeja.** La interfaz de Mailpit no tiene contraseña, por eso solo escucha en local. Para abrirla desde tu computador, usa un túnel SSH (necesita la llave `.pem` de la instancia, que se descarga desde la cuenta de Lightsail):
+**3. Instalar la dependencia y reiniciar:**
 
 ```bash
-ssh -i LLAVE.pem -L 8025:127.0.0.1:8025 ubuntu@<IP-ESTATICA>
+cd ~/Lucimakup
+npm ci --omit=dev
+chmod 600 .env
+pm2 restart lucimakeup --update-env
+pm2 logs lucimakeup --lines 10 --nostream
 ```
 
-y abre `http://localhost:8025` en tu navegador. No abras el puerto 8025 en el firewall de Lightsail sin restringirlo a tu IP.
+**4. Probar el flujo.** Usa un usuario cuyo correo sea un buzón al que tengas acceso. Los datos de ejemplo del script SQL incluyen direcciones que pueden pertenecer a otras personas, por lo que no deben usarse para esta prueba.
 
-**Probar el flujo**
-
-1. En `https://luciamakeup.shop/recuperar.html`, escribe el correo de un usuario registrado.
-2. El correo aparece en la bandeja de Mailpit. Abre el enlace que contiene.
+1. En `https://luciamakeup.shop/recuperar.html`, escribe el correo del usuario.
+2. Revisa la bandeja de entrada (y la carpeta de spam) y abre el enlace del correo.
 3. Escribe la contraseña nueva e inicia sesión con ella.
 4. Abre el mismo enlace otra vez: debe indicar que ya fue usado.
 
-Si el correo no aparece, revisa `pm2 logs lucimakeup` (el error de envío se registra allí) y `systemctl status mailpit`.
+**Si falla**, `pm2 logs lucimakeup --lines 20 --nostream` muestra el error de envío:
+
+| Error en los logs | Causa |
+| --- | --- |
+| `Invalid login: 535` | La contraseña de aplicación está mal copiada (por ejemplo, con espacios), la verificación en dos pasos no está activa o `SMTP_USER` no coincide con la cuenta que la creó |
+| `Application-specific password required` | Se usó la contraseña normal de la cuenta |
+| `ETIMEDOUT` o `ECONNECTION` | La instancia no llega a `smtp.gmail.com`. Probar el puerto 465 con `SMTP_SECURE=true` |
+| Sin error, pero el correo no llega | Revisar spam y que el correo del usuario en `cliente` sea el escrito, sin distinguir mayúsculas |
+| El enlace apunta a `localhost` | Falta `APP_URL`, o no se reinició con `--update-env` |
+| Código 429 al pedir el enlace | Límite de 3 solicitudes por hora por correo. Reiniciar con `pm2 restart lucimakeup` borra el contador |
+
+**Notas de uso**
+
+- Google limita el envío diario de la cuenta (la documentación de Google Workspace indica 2.000 mensajes por día para el servidor SMTP de Gmail), más que suficiente para una demostración.
+- Si el envío deja de funcionar tras cambiar la contraseña de la cuenta, hay que crear una contraseña de aplicación nueva.
+- Al terminar, la contraseña de aplicación se revoca en la misma página donde se creó.
+
+**Alternativa sin cuenta externa: Mailpit.** No se usó en esta instalación. Es un servidor SMTP de pruebas que recibe los correos y los muestra en una bandeja web, sin entregarlos a internet. Se instala con `sudo sh < <(curl -sL https://raw.githubusercontent.com/axllent/mailpit/develop/install.sh)` y se ejecuta con `mailpit --listen 127.0.0.1:8025 --smtp 127.0.0.1:1025`. Por defecto escucha en `0.0.0.0` y su bandeja no tiene contraseña, por eso se fija a `127.0.0.1` y se abre con un túnel SSH (`ssh -i LLAVE.pem -L 8025:127.0.0.1:8025 ubuntu@<IP-ESTATICA>`, y `http://localhost:8025` en el navegador). Las variables serían `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025` y `SMTP_TLS_STRICT=false`, sin usuario ni contraseña. Para dejarlo como servicio, consulta la guía de systemd de Mailpit.
 
 ## 8. Operación y mantenimiento
 
 ### Publicar cambios
 
 ```bash
-cd ~/Lucimakup && git pull && npm install --omit=dev && pm2 restart lucimakeup
+cd ~/Lucimakup && git pull && npm ci --omit=dev && pm2 restart lucimakeup
 ```
 
 Reglas:
 
 - No edites código en el servidor. Un cambio local allí bloquea el `git pull`.
+- Usa `npm ci --omit=dev`, no `npm install`, al actualizar. `npm install` reescribe `package-lock.json` y el siguiente `git pull` se detiene con "Your local changes ... would be overwritten". Si ya ocurrió: `git checkout -- package-lock.json && git pull`.
 - No vuelvas a importar el `.sql` completo al actualizar: borraría los clientes y pedidos nuevos.
 - `git pull` no modifica tablas. Los cambios de esquema se aplican a mano con `sudo mysql lucimakeup_db`.
 - Si el código usa una variable de entorno nueva, agrégala al `.env` del servidor antes de reiniciar.
@@ -509,6 +519,7 @@ El flujo completo, con ramas de trabajo y cómo volver a una versión anterior, 
 
 - Las imágenes se guardan en `~/Lucimakup/public/img` del servidor y quedan como archivos sin versionar para git. El `git pull` no las borra ni entra en conflicto, porque el nombre incluye un sufijo aleatorio.
 - Esas imágenes **no están en GitHub ni en tu computador**. Un respaldo (instantánea de Lightsail) las incluye. Si necesitas llevarlas al repositorio: `scp -r ubuntu@<IP>:~/Lucimakup/public/img/ ./public/` y haz commit.
+- En el servidor, `git status` las muestra como archivos sin seguimiento (`??`). No bloquean el `git pull`. No uses `git clean`, `git stash -u` ni `git add -A` allí: borrarían las imágenes o las subirían al repositorio.
 - Si recreas la instancia desde GitHub sin restaurar un respaldo, los productos subidos desde el panel perderán su imagen, aunque sigan en la base de datos.
 - Al eliminar o reemplazar un producto, su imagen anterior no se borra de `img` (ver sección 10).
 
@@ -549,8 +560,11 @@ sudo mysql lucimakeup_db -e "SELECT idPedido, fecha, total, Estado, Cliente_idCl
 | `dotenv` cortaba valores | El carácter `#` inicia un comentario en el `.env` | Usar contraseñas de solo letras y números |
 | La importación del `.sql` fallaba | Dos filas de `detallepedido` apuntan a productos inexistentes | Importar una copia sin las líneas 88 a 90 |
 | El formulario de contacto devolvía error al guardar | La tabla `mensajes_contacto` no estaba en el script SQL | Se agregó al script. En instancias existentes se crea a mano (sección 7.3) |
+| `git pull` se detenía con "Your local changes to package-lock.json would be overwritten" | `npm install` en el servidor reescribió `package-lock.json` | Descartar el cambio local con `git checkout -- package-lock.json` y usar `npm ci --omit=dev`, que no modifica el archivo |
+| Los productos creados desde el panel no aparecían en el catálogo ni en el buscador | Las páginas de categoría tienen las tarjetas escritas a mano y el buscador solo filtraba tarjetas fijas | Dibujar los productos nuevos desde `/api/productos` y hacer que el buscador consulte la base de datos (sección 3) |
+| La recuperación de contraseña no enviaba correo | El flujo era una simulación en el navegador, sin rutas en el servidor | Rutas `/api/recuperar` y `/api/restablecer`, tabla `password_reset` y envío con Nodemailer por Gmail (sección 7.9) |
 | Texto partido y desbordado en la tabla de usuarios | Relleno grande y botones en una sola línea | Contenedor con scroll horizontal y columnas cortas sin salto de línea |
-| `node_modules` estaba incluido en el repositorio | Aunque `.gitignore` lo excluye, había archivos versionados | Se quitó del repositorio. El servidor ejecuta `npm install --omit=dev` |
+| `node_modules` estaba incluido en el repositorio | Aunque `.gitignore` lo excluye, había archivos versionados | Se quitó del repositorio. El servidor ejecuta `npm ci --omit=dev` |
 
 ## 10. Limitaciones y mejoras recomendadas
 
@@ -561,7 +575,7 @@ Antes de usar el sitio con datos reales, en orden de prioridad:
 3. **Autenticación real.** Reemplazar la `ADMIN_KEY` compartida y el rol deducido por el correo por sesiones o tokens (JWT) con un campo de rol en la tabla `cliente`.
 4. **Registrar pago y dirección de envío.** Guardar la dirección en `pedido` y crear el registro en `pago`, para que la vista de pedidos los muestre.
 5. **Limitar CORS y las peticiones.** `cors()` está abierto a cualquier origen. Con frontend y API en el mismo dominio se puede restringir. Agregar límite de peticiones en login y contacto.
-6. **Entregar correo real.** Mailpit solo recibe los correos en la propia instancia. Para que lleguen a bandejas reales hay que usar un proveedor SMTP (Amazon SES con dominio verificado, Brevo u otro) y cambiar las variables `SMTP_*` y `MAIL_FROM`. El límite de solicitudes de recuperación vive en memoria; con más de una instancia habría que moverlo a la base de datos.
+6. **Correo de producción.** La recuperación depende de una cuenta Gmail personal y de su contraseña de aplicación, que Google desaconseja en general y revoca al cambiar la contraseña de la cuenta. Para uso real convendría un proveedor transaccional (Amazon SES con dominio verificado, Brevo u otro) con remitente del propio dominio, o OAuth2 con Gmail. El límite de solicitudes de recuperación vive en memoria; con más de una instancia habría que moverlo a la base de datos.
 7. **Catálogo dirigido por la base de datos.** Dibujar todas las tarjetas desde `/api/productos` eliminaría las tarjetas escritas a mano y la constante `ULTIMO_ID_CATALOGO_FIJO`. Antes habría que corregir las categorías de los productos originales y los ids 206, 410 y 501, que están en las páginas pero no en la base de datos.
 8. **Paginación** en las vistas de administración y **descontar stock** al confirmar un pedido.
    - **Limpiar imágenes huérfanas.** Al eliminar un producto o cambiarle la imagen, el archivo anterior se queda en `public/img`. Se puede borrar al actualizar o eliminar el producto, siempre que ningún otro producto use la misma ruta.

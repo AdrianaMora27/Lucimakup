@@ -32,7 +32,7 @@ Es suficiente para un proyecto de clase, trabajando una sola persona.
 
 4. Conéctate por SSH y aplica la actualización:
    ```bash
-   cd ~/Lucimakup && git pull && npm install --omit=dev && pm2 restart lucimakeup
+   cd ~/Lucimakup && git pull && npm ci --omit=dev && pm2 restart lucimakeup
    ```
 5. Verifica:
    ```bash
@@ -75,7 +75,9 @@ Es suficiente para un proyecto de clase, trabajando una sola persona.
   sudo mysql lucimakeup_db
   ```
   No reimportes el `.sql` completo, porque borraría los clientes y pedidos que ya existen.
-- **Cambios en `package.json`:** el `npm install --omit=dev` del comando de actualización instala las dependencias nuevas.
+- **Cambios en `package.json`:** el `npm ci --omit=dev` del comando de actualización instala exactamente las versiones del `package-lock.json`, incluidas las dependencias nuevas. A diferencia de `npm install`, no modifica ese archivo.
+- **`git pull` se detiene por `package-lock.json`:** ocurre si alguien ejecutó `npm install` en el servidor, que reescribe el archivo. Descarta el cambio local y repite: `git checkout -- package-lock.json && git pull`.
+- **Imágenes subidas desde el panel:** quedan en `public/img` del servidor y `git status` las muestra como archivos sin seguimiento (`??`). No bloquean el `git pull`. No uses `git clean`, `git stash -u` ni `git add -A` en el servidor: borrarían las imágenes o las subirían al repositorio.
 - **Variables de entorno nuevas:** si el código usa una variable nueva, agrégala al `.env` del servidor (`nano ~/Lucimakup/.env`) antes de reiniciar con `pm2 restart lucimakeup`.
 - **Contraseñas en el `.env`:** usa solo letras y números. El carácter `#` se interpreta como comentario y corta el valor.
 
@@ -95,7 +97,7 @@ Luego corrige el problema en el computador y sube la corrección a `main`. Para 
 ```bash
 git checkout main
 git pull
-npm install --omit=dev
+npm ci --omit=dev
 pm2 restart lucimakeup
 ```
 

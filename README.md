@@ -34,6 +34,7 @@ Todas las vistas están enlazadas entre sí y comparten la misma clave de acceso
 | Frontend | HTML, CSS y JavaScript sin framework (carpeta `public/`) |
 | Backend | Node.js 20 + Express 5 |
 | Base de datos | MySQL (driver `mysql2`, pool de conexiones) |
+| Correo | Nodemailer con SMTP de Gmail (contraseña de aplicación) |
 | Despliegue | AWS Lightsail (Ubuntu), Nginx, PM2, Certbot (Let's Encrypt) |
 
 El detalle de cada decisión y el paso a paso del despliegue están en [docs/ARQUITECTURA_Y_DESPLIEGUE.md](docs/ARQUITECTURA_Y_DESPLIEGUE.md).
@@ -100,13 +101,17 @@ npm install
 | `DB_SSL` | `true` solo si la base es remota y exige SSL | `false` |
 | `ADMIN_KEY` | Clave para las rutas `/api/admin` y las vistas de administración | |
 | `APP_URL` | URL pública del sitio. Se usa para armar el enlace del correo de recuperación | `https://luciamakeup.shop` |
-| `SMTP_HOST` | Servidor SMTP. Si queda vacío, el enlace solo se escribe en la consola del servidor | `127.0.0.1` |
-| `SMTP_PORT` | Puerto SMTP | `1025` |
+| `SMTP_HOST` | Servidor SMTP. Si queda vacío, el enlace solo se escribe en la consola del servidor | `smtp.gmail.com` |
+| `SMTP_PORT` | Puerto SMTP (587 con STARTTLS, 465 con TLS directo) | `587` |
 | `SMTP_SECURE` | `true` solo para SMTP sobre TLS directo (puerto 465) | `false` |
-| `SMTP_USER`, `SMTP_PASSWORD` | Credenciales SMTP, si el servidor las exige | |
-| `MAIL_FROM` | Remitente de los correos | `Lucimakeup Store <no-responder@luciamakeup.shop>` |
+| `SMTP_USER` | Usuario SMTP. Con Gmail, la dirección completa de la cuenta | `tucuenta@gmail.com` |
+| `SMTP_PASSWORD` | Contraseña SMTP. Con Gmail, la contraseña de aplicación de 16 letras, sin espacios | |
+| `SMTP_TLS_STRICT` | `true` valida el certificado del servidor SMTP. Recomendado con Gmail | `true` |
+| `MAIL_FROM` | Remitente de los correos. Con Gmail debe usar la misma cuenta de `SMTP_USER` | `Lucimakeup Store <tucuenta@gmail.com>` |
 
 El archivo `.env` no se sube al repositorio. Usa contraseñas y claves de solo letras y números: el carácter `#` se lee como comentario y corta el valor.
+
+**Correo de recuperación de contraseña.** Sin `SMTP_HOST`, el enlace de recuperación se escribe en la consola del servidor, lo que basta para desarrollo. Para enviar correos reales con Gmail hace falta una contraseña de aplicación; el procedimiento está en la sección 7.9 del [documento técnico](docs/ARQUITECTURA_Y_DESPLIEGUE.md).
 
 ## Acceso al panel de administración
 
@@ -143,6 +148,7 @@ El proyecto es una demostración académica. No es apto para producción con dat
 - La dirección de envío y el pago no se guardan en la base de datos, por lo que la vista de pedidos muestra "Sin pago registrado" en los pedidos nuevos.
 - El rol de administrador en el navegador se decide por el correo, y la protección real es la `ADMIN_KEY`.
 - Las vistas de administración no tienen paginación. Los pedidos se limitan a los 200 más recientes.
+- Los correos de recuperación de contraseña salen de una cuenta Gmail personal con contraseña de aplicación. No es una configuración para producción.
 
 ## Documentación adicional
 
